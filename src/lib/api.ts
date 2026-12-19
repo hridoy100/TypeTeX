@@ -1,0 +1,57 @@
+// Thin typed layer over the Rust commands. When the UI runs in a plain browser
+// (npm run dev without Tauri) a small in-memory demo project stands in, so the
+// interface can be developed and screenshotted without the desktop shell.
+import { invoke } from "@tauri-apps/api/core";
+import { demoBackend } from "./demo";
+
+export interface Entry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  children?: Entry[];
+}
+
+export interface OpenedProject {
+  root: string;
+  name: string;
+  tree: Entry[];
+}
+
+export interface Settings {
+  recentProjects: string[];
+  theme: "system" | "light" | "dark";
+  editorFontSize: number;
+  wordWrap: boolean;
+}
+
+export const inDesktopApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  return inDesktopApp ? invoke<T>(cmd, args) : demoBackend<T>(cmd, args ?? {});
+}
+
+export const api = {
+  openProject: (path: string) => call<OpenedProject>("open_project", { path }),
+  projectTree: () => call<Entry[]>("project_tree"),
+  readFile: (path: string) => call<string>("read_file", { path }),
+  writeFile: (path: string, contents: string) => call<void>("write_file", { path, contents }),
+  createEntry: (path: string, isDir: boolean) => call<void>("create_entry", { path, isDir }),
+  renameEntry: (from: string, to: string) => call<void>("rename_entry", { from, to }),
+  deleteEntry: (path: string) => call<void>("delete_entry", { path }),
+  getSettings: () => call<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+};
+
+/** Ask the user for a project folder. Returns null if they cancel. */
+export async function pickFolder(): Promise<string | null> {
+  if (!inDesktopApp) return "/demo/thesis";
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({ directory: true, title: "Open a LaTeX project folder" });
+  return typeof picked === "string" ? picked : null;
+}
+
+export async function confirmAction(message: string): Promise<boolean> {
+  if (!inDesktopApp) return window.confirm(message);
+  const { ask } = await import("@tauri-apps/plugin-dialog");
+  return ask(message, { title: "TypeTeX", kind: "warning" });
+}

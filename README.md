@@ -1,0 +1,50 @@
+# TypeTeX 2
+
+A fast, offline LaTeX editor for Windows, macOS and Linux. Write on the left, see the PDF on the right, and compile on your own computer.
+
+> **Status:** 2.0 is being rebuilt from scratch. This branch holds milestone 1: the app shell, project folders, file tree and editor. Compiling, PDF preview and SyncTeX land in the next milestones.
+
+## Stack
+
+- **Tauri 2** desktop shell with a **Rust** backend (no bundled server)
+- **Svelte 5 + TypeScript** interface, built with Vite
+- **CodeMirror 6** editor with TypeTeX's own LaTeX highlighting
+
+## Develop
+
+Requirements: Node 20+, Rust stable, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+
+```bash
+npm install
+npm run tauri dev     # desktop app with hot reload
+npm run dev           # interface only, in the browser, with a demo project
+npm test              # interface tests
+cd src-tauri && cargo test   # backend tests
+```
+
+## Layout
+
+```
+src/                 Svelte interface
+  lib/api.ts         typed calls into the Rust backend
+  lib/store.svelte.ts  app state (project, open files, settings)
+  lib/editor/        CodeMirror setup, LaTeX mode, formatting commands
+  lib/components/    command bar, file tree, tabs, welcome screen
+src-tauri/src/       Rust backend
+  workspace.rs       project folder access, confined to the project root
+  settings.rs        preferences and recent projects
+```
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl/⌘ O | Open a project folder |
+| Ctrl/⌘ S | Save (Shift for all) |
+| Ctrl/⌘ B / I / M | Bold, italic, inline math (toggles) |
+| Ctrl/⌘ F | Find and replace |
+| Ctrl/⌘ \\ | Show or hide the file panel |
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,193 @@
+//! The open project folder: listing its contents and changing files inside it.
+//!
+//! Every path the frontend sends is relative to the project root. `Workspace::resolve`
+//! turns it into an absolute path and refuses anything that would escape the root.
+
+use serde::Serialize;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use crate::error::{Error, Result};
+
+/// Folder names that are never interesting to show in the file tree.
+const SKIPPED_DIRS: &[&str] = &[".git", "node_modules", "_minted", ".typetex"];
+
+/// One entry in the file tree. Directories carry their children.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub name: String,
+    /// Path relative to the project root, always with `/` separators.
+    pub path: String,
+    pub is_dir: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub children: Option<Vec<Entry>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Workspace {
+    root: PathBuf,
+}
+
+impl Workspace {
+    pub fn open(root: impl AsRef<Path>) -> Result<Self> {
+        let root = fs::canonicalize(root.as_ref())
+            .map_err(|_| Error::NotFound(root.as_ref().display().to_string()))?;
+        if !root.is_dir() {
+            return Err(Error::NotADirectory(root.display().to_string()));
+        }
+        Ok(Self { root })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Map a project-relative path onto disk, rejecting absolute paths and `..`.
+    pub fn resolve(&self, rel: &str) -> Result<PathBuf> {
+        let rel_path = Path::new(rel);
+        let mut out = self.root.clone();
+        for part in rel_path.components() {
+            match part {
+                Component::Normal(p) => out.push(p),
+                Component::CurDir => {}
+                _ => return Err(Error::OutsideProject(rel.to_string())),
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn tree(&self) -> Result<Vec<Entry>> {
+        walk(&self.root, "")
+    }
+
+    pub fn read(&self, rel: &str) -> Result<String> {
+        let path = self.resolve(rel)?;
+        let bytes = fs::read(&path)?;
+        String::from_utf8(bytes).map_err(|_| Error::NotText(rel.to_string()))
+    }
+
+    pub fn write(&self, rel: &str, contents: &str) -> Result<()> {
+        let path = self.resolve(rel)?;
+        // Write to a sibling temp file first so a crash never leaves half a document.
+        let tmp = path.with_extension("typetex-save");
+        fs::write(&tmp, contents)?;
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    }
+
+    pub fn create(&self, rel: &str, is_dir: bool) -> Result<()> {
+        let path = self.resolve(rel)?;
+        if path.exists() {
+            return Err(Error::AlreadyExists(rel.to_string()));
+        }
+        if is_dir {
+            fs::create_dir_all(&path)?;
+        } else {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, "")?;
+        }
+        Ok(())
+    }
+
+    pub fn rename(&self, from: &str, to: &str) -> Result<()> {
+        let src = self.resolve(from)?;
+        let dst = self.resolve(to)?;
+        if dst.exists() {
+            return Err(Error::AlreadyExists(to.to_string()));
+        }
+        fs::rename(src, dst)?;
+        Ok(())
+    }
+
+    pub fn delete(&self, rel: &str) -> Result<()> {
+        let path = self.resolve(rel)?;
+        if path == self.root {
+            return Err(Error::OutsideProject(rel.to_string()));
+        }
+        if path.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+}
+
+fn walk(dir: &Path, prefix: &str) -> Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    for item in fs::read_dir(dir)? {
+        let item = item?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') && name != ".latexmkrc" {
+            continue;
+        }
+        let file_type = item.file_type()?;
+        let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+        if file_type.is_dir() {
+            if SKIPPED_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            let children = walk(&item.path(), &path)?;
+            entries.push(Entry { name, path, is_dir: true, children: Some(children) });
+        } else {
+            entries.push(Entry { name, path, is_dir: false, children: None });
+        }
+    }
+    entries.sort_by(|a, b| {
+        b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project() -> (tempfile::TempDir, Workspace) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("chapters")).unwrap();
+        fs::write(dir.path().join("main.tex"), "\\documentclass{article}").unwrap();
+        fs::write(dir.path().join("chapters/intro.tex"), "Hello").unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        let ws = Workspace::open(dir.path()).unwrap();
+        (dir, ws)
+    }
+
+    #[test]
+    fn lists_folders_first_and_hides_dot_dirs() {
+        let (_d, ws) = project();
+        let tree = ws.tree().unwrap();
+        let names: Vec<_> = tree.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["chapters", "main.tex"]);
+        assert_eq!(tree[0].children.as_ref().unwrap()[0].path, "chapters/intro.tex");
+    }
+
+    #[test]
+    fn refuses_paths_outside_the_project() {
+        let (_d, ws) = project();
+        assert!(matches!(ws.resolve("../etc/passwd"), Err(Error::OutsideProject(_))));
+        assert!(matches!(ws.resolve("/etc/passwd"), Err(Error::OutsideProject(_))));
+        assert!(ws.resolve("chapters/./intro.tex").is_ok());
+    }
+
+    #[test]
+    fn round_trips_text_and_manages_files() {
+        let (_d, ws) = project();
+        ws.write("main.tex", "changed").unwrap();
+        assert_eq!(ws.read("main.tex").unwrap(), "changed");
+
+        ws.create("figures", true).unwrap();
+        ws.create("figures/plot.tex", false).unwrap();
+        assert!(matches!(ws.create("main.tex", false), Err(Error::AlreadyExists(_))));
+
+        ws.rename("figures/plot.tex", "figures/chart.tex").unwrap();
+        assert_eq!(ws.read("figures/chart.tex").unwrap(), "");
+
+        ws.delete("figures").unwrap();
+        assert!(!ws.resolve("figures").unwrap().exists());
+        assert!(ws.delete("").is_err());
+    }
+}
