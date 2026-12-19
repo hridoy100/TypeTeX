@@ -49,7 +49,7 @@ function buildTree(prefix = ""): Entry[] {
   return out.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
 }
 
-let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true };
+let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true, quickCompile: false };
 
 type Hook = (cmd: string, args: Record<string, any>, files: Map<string, string>) => Promise<unknown>;
 
@@ -110,8 +110,9 @@ export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promi
         ok: !broken,
         engine: "pdflatex",
         pdf: ".typetex/build/main.pdf",
-        durationMs: 612,
+        durationMs: a.quick ? 180 : 612,
         cancelled: false,
+        quick: !!a.quick,
         log: "This is pdfTeX (demo log)",
         diagnostics: [
           ...(broken ? [{ severity: "error", file: a.mainFile, line: brokenLine, message: "Undefined control sequence. (near \"\\nosuch\")" }] : []),
@@ -126,6 +127,7 @@ export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promi
       const labels = [...files].flatMap(([file, text]) => [...text.matchAll(/\\label\{([^}]+)\}/g)].map((m) => ({ key: m[1], file, line: 1 })));
       return r({ labels, citations: [{ key: "knuth1984", title: "The TeXbook" }] });
     }
+    case "import_files": throw "Dropping files works in the desktop app";
     case "cancel_compile": return r(undefined);
     case "read_binary": {
       const { default: url } = await import("./demo-assets/sample.pdf?url");

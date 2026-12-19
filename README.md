@@ -37,6 +37,8 @@
 - **Helpful editor.** LaTeX highlighting, autocomplete for commands, environments, `\ref` labels and `\cite` keys, Ctrl+B / I / M for bold, italic and math, find and replace, an outline of your headings.
 - **Command palette.** Ctrl+K finds any action or file.
 - **Your folders, your files.** Open any folder as a project. Nothing is copied or uploaded. Build output goes in a hidden `.typetex` folder.
+- **Drag and drop.** Drop files or folders from Finder or Explorer onto the file tree to add them, and drag inside the tree to move things. Changes made outside TypeTeX (another editor, git) show up by themselves.
+- **Quick compile.** One pass with images as placeholders for fast previews of big documents. Turn it on with the Quick button, or press Ctrl+Shift+Enter for a single quick run.
 - **Starts you off.** New projects from Blank, Article, Thesis or Slides templates.
 - **Checks your TeX setup** and tells you exactly what to install if something is missing.
 - **pdfLaTeX, XeLaTeX or LuaLaTeX**, chosen per project or with a `% !TeX program = xelatex` line.
@@ -85,6 +87,7 @@ sudo apt install texlive-latex-extra texlive-fonts-recommended latexmk
 | Keys | Action |
 |---|---|
 | Ctrl/⌘ Enter | Compile |
+| Ctrl/⌘ Shift Enter | Quick compile once |
 | Ctrl/⌘ S | Save, and compile if that's on (Shift saves all) |
 | Ctrl/⌘ K | Command palette |
 | Ctrl/⌘ B / I / M | Bold, italic, inline math (press again to undo) |
@@ -123,6 +126,7 @@ src/                    interface
   lib/components/       command bar, file tree, PDF viewer, dialogs
 src-tauri/src/          backend
   workspace.rs          project folder access, confined to the project root
+  watcher.rs            notices outside changes to the project folder
   compile.rs            runs latexmk (or the engine) into .typetex/build
   diagnostics.rs        turns the TeX log into errors and warnings with file:line
   synctex.rs            source to PDF and PDF to source
