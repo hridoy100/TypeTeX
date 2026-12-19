@@ -4,8 +4,10 @@ mod compile;
 mod diagnostics;
 mod error;
 mod index;
+mod project_config;
 mod settings;
 mod synctex;
+mod templates;
 mod toolchain;
 mod workspace;
 
@@ -39,6 +41,7 @@ struct OpenedProject {
     root: String,
     name: String,
     tree: Vec<Entry>,
+    config: project_config::ProjectConfig,
 }
 
 #[tauri::command]
@@ -52,6 +55,7 @@ fn open_project(path: String, state: State<AppState>) -> Result<OpenedProject> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Project".into()),
         tree: ws.tree()?,
+        config: project_config::load(&ws),
     };
     {
         let mut settings = state.settings.lock().unwrap();
@@ -139,6 +143,31 @@ fn project_index(state: State<AppState>) -> Result<index::ProjectIndex> {
 }
 
 #[tauri::command]
+fn save_project_config(config: project_config::ProjectConfig, state: State<AppState>) -> Result<()> {
+    state.with_workspace(|ws| project_config::save(ws, &config))
+}
+
+#[tauri::command]
+async fn toolchain_status() -> toolchain::ToolchainStatus {
+    tauri::async_runtime::spawn_blocking(toolchain::status).await.unwrap_or_else(|_| toolchain::ToolchainStatus {
+        distribution: None,
+        tools: Vec::new(),
+        ready: false,
+        os: "",
+    })
+}
+
+#[tauri::command]
+fn list_templates() -> Vec<templates::TemplateInfo> {
+    templates::list()
+}
+
+#[tauri::command]
+fn create_project(parent: String, name: String, template: String) -> Result<String> {
+    Ok(templates::create(std::path::Path::new(&parent), &name, &template)?.display().to_string())
+}
+
+#[tauri::command]
 fn get_settings(state: State<AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
 }
@@ -154,6 +183,7 @@ fn save_settings(settings: Settings, state: State<AppState>) -> Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let settings_path = settings::settings_file(config_dir);
@@ -179,6 +209,10 @@ pub fn run() {
             sync_to_pdf,
             sync_to_source,
             project_index,
+            save_project_config,
+            toolchain_status,
+            list_templates,
+            create_project,
             get_settings,
             save_settings,
         ])

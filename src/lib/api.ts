@@ -11,10 +11,29 @@ export interface Entry {
   children?: Entry[];
 }
 
+export interface ProjectConfig {
+  mainFile: string | null;
+  engine: Engine | null;
+}
+
 export interface OpenedProject {
   root: string;
   name: string;
   tree: Entry[];
+  config: ProjectConfig;
+}
+
+export interface ToolchainStatus {
+  distribution: string | null;
+  tools: Array<{ name: string; purpose: string; required: boolean; path: string | null }>;
+  ready: boolean;
+  os: "windows" | "macos" | "linux" | "";
+}
+
+export interface TemplateInfo {
+  id: string;
+  name: string;
+  description: string;
 }
 
 export interface Settings {
@@ -71,16 +90,27 @@ export const api = {
   syncToPdf: (mainFile: string, file: string, line: number) => call<PdfSpot | null>("sync_to_pdf", { mainFile, file, line }),
   syncToSource: (mainFile: string, page: number, x: number, y: number) => call<SourceSpot | null>("sync_to_source", { mainFile, page, x, y }),
   projectIndex: () => call<ProjectIndex>("project_index"),
+  saveProjectConfig: (config: ProjectConfig) => call<void>("save_project_config", { config }),
+  toolchainStatus: () => call<ToolchainStatus>("toolchain_status"),
+  listTemplates: () => call<TemplateInfo[]>("list_templates"),
+  createProject: (parent: string, name: string, template: string) => call<string>("create_project", { parent, name, template }),
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
 };
 
-/** Ask the user for a project folder. Returns null if they cancel. */
-export async function pickFolder(): Promise<string | null> {
+/** Ask the user for a folder. Returns null if they cancel. */
+export async function pickFolder(title = "Open a LaTeX project folder"): Promise<string | null> {
   if (!inDesktopApp) return "/demo/thesis";
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const picked = await open({ directory: true, title: "Open a LaTeX project folder" });
+  const picked = await open({ directory: true, title });
   return typeof picked === "string" ? picked : null;
+}
+
+/** Open a web page in the user's browser. */
+export async function openExternal(url: string) {
+  if (!inDesktopApp) return void window.open(url, "_blank", "noopener");
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(url);
 }
 
 export async function confirmAction(message: string): Promise<boolean> {

@@ -14,6 +14,8 @@ pub enum Error {
     NotText(String),
     #[error("{0} was not found. Install a TeX distribution such as TeX Live or MiKTeX.")]
     NoTex(String),
+    #[error("\"{0}\" is not a valid name")]
+    InvalidName(String),
     #[error("no project is open")]
     NoProject,
     #[error(transparent)]

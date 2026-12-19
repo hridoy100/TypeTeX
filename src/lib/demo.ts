@@ -52,7 +52,28 @@ let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "
 export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promise<T> {
   const r = (v: unknown) => v as T;
   switch (cmd) {
-    case "open_project": return r({ root: a.path, name: a.path.split("/").pop(), tree: buildTree() });
+    case "open_project": return r({ root: a.path, name: a.path.split("/").pop(), tree: buildTree(), config: { mainFile: null, engine: null } });
+    case "save_project_config": return r(undefined);
+    case "toolchain_status": return r({
+      distribution: "TeX Live 2025", ready: true, os: "macos",
+      tools: [
+        { name: "pdflatex", purpose: "Compiles documents (the default engine)", required: true, path: "/Library/TeX/texbin/pdflatex" },
+        { name: "latexmk", purpose: "Reruns LaTeX and bibliography tools as needed", required: false, path: "/Library/TeX/texbin/latexmk" },
+        { name: "synctex", purpose: "Jumps between the source and the PDF", required: false, path: "/Library/TeX/texbin/synctex" },
+        { name: "xelatex", purpose: "Engine for system fonts and Unicode", required: false, path: "/Library/TeX/texbin/xelatex" },
+        { name: "lualatex", purpose: "Engine with Lua scripting and system fonts", required: false, path: null },
+        { name: "biber", purpose: "Bibliographies with biblatex", required: false, path: null },
+        { name: "bibtex", purpose: "Bibliographies with natbib and classic styles", required: false, path: "/Library/TeX/texbin/bibtex" },
+        { name: "perl", purpose: "Needed by latexmk", required: false, path: "/usr/bin/perl" },
+      ],
+    });
+    case "list_templates": return r([
+      { id: "blank", name: "Blank", description: "A single empty document" },
+      { id: "article", name: "Article", description: "Paper with abstract, sections, equations and a bibliography" },
+      { id: "thesis", name: "Thesis", description: "Report with title page, contents and one file per chapter" },
+      { id: "slides", name: "Slides", description: "Beamer presentation with sections and overlays" },
+    ]);
+    case "create_project": return r(`${a.parent}/${a.name}`);
     case "project_tree": return r(buildTree());
     case "read_file":
       if (!files.has(a.path)) throw `${a.path} was not found`;
