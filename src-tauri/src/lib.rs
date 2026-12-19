@@ -1,13 +1,17 @@
 //! TypeTeX desktop app. The frontend talks to these commands through Tauri's IPC.
 
+mod compile;
+mod diagnostics;
 mod error;
 mod settings;
+mod toolchain;
 mod workspace;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::{ipc::Response, Manager, State};
 
+use compile::{BuildHandle, BuildOutcome, Engine};
 use error::{Error, Result};
 use settings::Settings;
 use workspace::{Entry, Workspace};
@@ -16,6 +20,7 @@ struct AppState {
     workspace: Mutex<Option<Workspace>>,
     settings: Mutex<Settings>,
     settings_path: PathBuf,
+    build: BuildHandle,
 }
 
 impl AppState {
@@ -85,6 +90,27 @@ fn delete_entry(path: String, state: State<AppState>) -> Result<()> {
     state.with_workspace(|ws| ws.delete(&path))
 }
 
+/// Raw bytes of a project file (used for the PDF), sent without JSON encoding.
+#[tauri::command]
+fn read_binary(path: String, state: State<AppState>) -> Result<Response> {
+    let full = state.with_workspace(|ws| ws.resolve(&path))?;
+    Ok(Response::new(std::fs::read(full)?))
+}
+
+#[tauri::command]
+async fn compile(main_file: String, engine: Option<Engine>, state: State<'_, AppState>) -> Result<BuildOutcome> {
+    let root = state.with_workspace(|ws| Ok(ws.root().to_path_buf()))?;
+    let handle = state.build.clone();
+    tauri::async_runtime::spawn_blocking(move || compile::build(&root, &main_file, engine, &handle))
+        .await
+        .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?
+}
+
+#[tauri::command]
+fn cancel_compile(state: State<AppState>) {
+    state.build.cancel();
+}
+
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
@@ -108,6 +134,7 @@ pub fn run() {
                 workspace: Mutex::new(None),
                 settings: Mutex::new(Settings::load(&settings_path)),
                 settings_path,
+                build: BuildHandle::default(),
             });
             Ok(())
         })
@@ -119,6 +146,9 @@ pub fn run() {
             create_entry,
             rename_entry,
             delete_entry,
+            read_binary,
+            compile,
+            cancel_compile,
             get_settings,
             save_settings,
         ])

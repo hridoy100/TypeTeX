@@ -4,7 +4,8 @@
   import FileTree from "./lib/components/FileTree.svelte";
   import Tabs from "./lib/components/Tabs.svelte";
   import Welcome from "./lib/components/Welcome.svelte";
-  import PreviewPane from "./lib/components/PreviewPane.svelte";
+  import PdfViewer from "./lib/components/PdfViewer.svelte";
+  import ProblemsDrawer from "./lib/components/ProblemsDrawer.svelte";
   import Notices from "./lib/components/Notices.svelte";
   import Editor from "./lib/editor/Editor.svelte";
   import { app } from "./lib/store.svelte";
@@ -70,7 +71,10 @@
       railOpen = !railOpen;
     } else if (e.key.toLowerCase() === "s") {
       e.preventDefault();
-      e.shiftKey ? app.saveAll() : app.save();
+      e.shiftKey ? app.saveAll() : app.saveAndMaybeCompile();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      app.compile();
     }
   }
 
@@ -97,9 +101,10 @@
             <Editor />
             {#if !app.active}<p class="empty">Pick a file on the left to start writing.</p>{/if}
           </div>
+          <ProblemsDrawer />
         </section>
         <div class="handle" role="separator" aria-orientation="vertical" onpointerdown={dragSplit}></div>
-        <section class="preview-col"><PreviewPane /></section>
+        <section class="preview-col"><PdfViewer /></section>
       </div>
     </div>
   {:else}

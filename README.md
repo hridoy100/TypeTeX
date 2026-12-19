@@ -2,7 +2,7 @@
 
 A fast, offline LaTeX editor for Windows, macOS and Linux. Write on the left, see the PDF on the right, and compile on your own computer.
 
-> **Status:** 2.0 is being rebuilt from scratch. This branch holds milestone 1: the app shell, project folders, file tree and editor. Compiling, PDF preview and SyncTeX land in the next milestones.
+> **Status:** 2.0 is being rebuilt from scratch. Done so far: the app shell, project folders, file tree, editor, compiling with latexmk, PDF preview and a problems list. SyncTeX, outline and autocomplete are next.
 
 ## Stack
 
@@ -33,6 +33,9 @@ src/                 Svelte interface
 src-tauri/src/       Rust backend
   workspace.rs       project folder access, confined to the project root
   settings.rs        preferences and recent projects
+  compile.rs         runs latexmk (or the engine directly) into .typetex/build
+  diagnostics.rs     turns the TeX log into errors and warnings with file:line
+  toolchain.rs       finds TeX programs, including outside PATH
 ```
 
 ## Shortcuts
@@ -40,7 +43,8 @@ src-tauri/src/       Rust backend
 | Keys | Action |
 |---|---|
 | Ctrl/⌘ O | Open a project folder |
-| Ctrl/⌘ S | Save (Shift for all) |
+| Ctrl/⌘ Enter | Compile |
+| Ctrl/⌘ S | Save and compile (Shift saves all) |
 | Ctrl/⌘ B / I / M | Bold, italic, inline math (toggles) |
 | Ctrl/⌘ F | Find and replace |
 | Ctrl/⌘ \\ | Show or hide the file panel |

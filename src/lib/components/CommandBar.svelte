@@ -27,7 +27,13 @@
   <div class="right">
     {#if app.project}
       <button class="btn" onclick={openFolder}><Icon name="folder" /> Open</button>
-      <button class="btn primary" disabled title="Compile arrives in the next milestone"><Icon name="play" /> Compile <kbd>Ctrl ↵</kbd></button>
+      {#if app.building}
+        <button class="btn stop" onclick={() => app.cancelCompile()}><span class="spin"></span> Stop</button>
+      {:else}
+        <button class="btn primary" title={app.mainFile ? `Compile ${app.mainFile}` : "Compile"} onclick={() => app.compile()}>
+          <Icon name="play" /> Compile <kbd>Ctrl ↵</kbd>
+        </button>
+      {/if}
     {/if}
     <button class="btn" title="Switch theme" onclick={onToggleTheme}><Icon name={dark ? "sun" : "moon"} /></button>
   </div>
@@ -60,5 +66,7 @@
   .file { color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .unsaved { font-size: 11px; color: var(--accent); }
   .btn.primary kbd { color: rgb(255 255 255 / 0.75); border-color: rgb(255 255 255 / 0.3); }
-  .btn.primary:disabled { opacity: 0.55; cursor: default; filter: none; }
+  .btn.stop { border: 1px solid var(--rule); color: var(--ink); }
+  .spin { width: 12px; height: 12px; border: 2px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>
