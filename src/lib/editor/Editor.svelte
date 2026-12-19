@@ -1,0 +1,102 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { EditorState, Compartment, type Extension } from "@codemirror/state";
+  import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from "@codemirror/view";
+  import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+  import { bracketMatching, indentOnInput } from "@codemirror/language";
+  import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+  import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+  import { latex } from "./latex";
+  import { paperTheme, paperHighlight } from "./theme";
+  import { wrapSelection } from "./formatting";
+  import { app } from "../store.svelte";
+
+  let host: HTMLDivElement;
+  let view: EditorView | undefined;
+  // One EditorState per file keeps undo history and cursor when switching tabs.
+  const states = new Map<string, EditorState>();
+  const wrapping = new Compartment();
+  const fontSize = new Compartment();
+  let shown: string | null = null;
+
+  function extensions(path: string): Extension[] {
+    return [
+      lineNumbers(),
+      highlightActiveLineGutter(),
+      highlightActiveLine(),
+      drawSelection(),
+      history(),
+      indentOnInput(),
+      bracketMatching(),
+      closeBrackets(),
+      highlightSelectionMatches(),
+      latex,
+      paperTheme,
+      paperHighlight,
+      wrapping.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
+      fontSize.of(EditorView.theme({ ".cm-scroller": { fontSize: `${app.settings.editorFontSize}px` } })),
+      keymap.of([
+        { key: "Mod-s", run: () => (app.save(path), true), preventDefault: true },
+        { key: "Mod-b", run: wrapSelection("\\textbf{", "}") },
+        { key: "Mod-i", run: wrapSelection("\\textit{", "}") },
+        { key: "Mod-m", run: wrapSelection("$", "$") },
+        ...closeBracketsKeymap,
+        ...searchKeymap,
+        ...historyKeymap,
+        indentWithTab,
+        ...defaultKeymap,
+      ]),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged) app.edit(path, u.state.doc.toString());
+      }),
+    ];
+  }
+
+  function show(path: string | null) {
+    if (!view) return;
+    if (shown) states.set(shown, view.state);
+    shown = path;
+    if (!path) return;
+    let state = states.get(path);
+    const text = app.buffers[path]?.text ?? "";
+    if (!state || state.doc.toString() !== text) {
+      state = EditorState.create({ doc: text, extensions: extensions(path) });
+    }
+    view.setState(state);
+    view.focus();
+  }
+
+  onMount(() => {
+    view = new EditorView({ parent: host });
+    show(app.active);
+    return () => view?.destroy();
+  });
+
+  $effect(() => {
+    const path = app.active;
+    if (path !== shown) show(path);
+  });
+
+  // Forget cached states for files that were closed.
+  $effect(() => {
+    for (const p of [...states.keys()]) if (!app.openPaths.includes(p)) states.delete(p);
+  });
+
+  $effect(() => {
+    const wrap = app.settings.wordWrap;
+    const size = app.settings.editorFontSize;
+    view?.dispatch({
+      effects: [
+        wrapping.reconfigure(wrap ? EditorView.lineWrapping : []),
+        fontSize.reconfigure(EditorView.theme({ ".cm-scroller": { fontSize: `${size}px` } })),
+      ],
+    });
+  });
+</script>
+
+<div class="editor" bind:this={host} class:hidden={!app.active}></div>
+
+<style>
+  .editor { height: 100%; overflow: hidden; }
+  .hidden { display: none; }
+</style>

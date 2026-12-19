@@ -1,0 +1,77 @@
+// In-memory stand-in for the Rust backend, used only outside the desktop app.
+import type { Entry } from "./api";
+
+const files = new Map<string, string>([
+  ["main.tex", String.raw`\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{graphicx}
+
+\title{Notes on Typesetting}
+\author{A. Writer}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+TypeTeX compiles on your own computer. % no account needed
+Inline math like $e^{i\pi} + 1 = 0$ sits in the text, and display math
+gets its own line:
+\[
+  \int_0^1 x^2 \, dx = \frac{1}{3}
+\]
+
+\input{chapters/method}
+
+\end{document}
+`],
+  ["chapters/method.tex", String.raw`\section{Method}\label{sec:method}
+We refer back to Section~\ref{sec:method} here.
+`],
+  ["refs.bib", "@book{knuth1984,\n  title={The TeXbook},\n  author={Knuth, Donald},\n  year={1984}\n}\n"],
+]);
+const dirs = new Set<string>(["chapters", "figures"]);
+
+function buildTree(prefix = ""): Entry[] {
+  const level = prefix ? prefix + "/" : "";
+  const out: Entry[] = [];
+  for (const d of dirs) {
+    if (d.startsWith(level) && !d.slice(level.length).includes("/")) {
+      out.push({ name: d.slice(level.length), path: d, isDir: true, children: buildTree(d) });
+    }
+  }
+  for (const f of files.keys()) {
+    if (f.startsWith(level) && !f.slice(level.length).includes("/")) {
+      out.push({ name: f.slice(level.length), path: f, isDir: false });
+    }
+  }
+  return out.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
+}
+
+let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "system", editorFontSize: 14, wordWrap: true };
+
+export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promise<T> {
+  const r = (v: unknown) => v as T;
+  switch (cmd) {
+    case "open_project": return r({ root: a.path, name: a.path.split("/").pop(), tree: buildTree() });
+    case "project_tree": return r(buildTree());
+    case "read_file":
+      if (!files.has(a.path)) throw `${a.path} was not found`;
+      return r(files.get(a.path));
+    case "write_file": files.set(a.path, a.contents); return r(undefined);
+    case "create_entry":
+      if (files.has(a.path) || dirs.has(a.path)) throw `${a.path} already exists`;
+      a.isDir ? dirs.add(a.path) : files.set(a.path, "");
+      return r(undefined);
+    case "rename_entry":
+      for (const [k, v] of [...files]) if (k === a.from || k.startsWith(a.from + "/")) { files.delete(k); files.set(a.to + k.slice(a.from.length), v); }
+      for (const d of [...dirs]) if (d === a.from || d.startsWith(a.from + "/")) { dirs.delete(d); dirs.add(a.to + d.slice(a.from.length)); }
+      return r(undefined);
+    case "delete_entry":
+      for (const k of [...files.keys()]) if (k === a.path || k.startsWith(a.path + "/")) files.delete(k);
+      for (const d of [...dirs]) if (d === a.path || d.startsWith(a.path + "/")) dirs.delete(d);
+      return r(undefined);
+    case "get_settings": return r(settings);
+    case "save_settings": settings = a.settings; return r(undefined);
+  }
+  throw `unknown command ${cmd}`;
+}
