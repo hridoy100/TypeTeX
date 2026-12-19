@@ -117,6 +117,7 @@ pub fn build(root: &Path, main_file: &str, engine: Option<Engine>, handle: &Buil
     let out_arg = format!("-outdir={}", out_dir.display());
 
     let mut console = String::new();
+    let mut exited_ok = false;
     let runs: Vec<(PathBuf, Vec<String>)> = if let Some(latexmk) = toolchain::find("latexmk") {
         vec![(
             latexmk,
@@ -160,6 +161,7 @@ pub fn build(root: &Path, main_file: &str, engine: Option<Engine>, handle: &Buil
         *handle.child_pid.lock().unwrap() = None;
         console.push_str(&String::from_utf8_lossy(&output.stdout));
         console.push_str(&String::from_utf8_lossy(&output.stderr));
+        exited_ok = output.status.success();
         if *handle.cancelled.lock().unwrap() || !output.status.success() {
             break;
         }
@@ -172,7 +174,8 @@ pub fn build(root: &Path, main_file: &str, engine: Option<Engine>, handle: &Buil
     let diagnostics = localize(parse_log(&log), root);
     let pdf_path = out_dir.join(format!("{stem}.pdf"));
     let has_errors = diagnostics.iter().any(|d| d.severity == Severity::Error);
-    // A PDF left over from an earlier run doesn't count as success.
+    // latexmk exits cleanly without rebuilding when nothing changed, so an
+    // older PDF is fine then. Otherwise a stale PDF doesn't count as success.
     let pdf_fresh = pdf_path
         .metadata()
         .and_then(|m| m.modified())
@@ -180,7 +183,7 @@ pub fn build(root: &Path, main_file: &str, engine: Option<Engine>, handle: &Buil
         .unwrap_or(false);
 
     Ok(BuildOutcome {
-        ok: !cancelled && !has_errors && pdf_fresh,
+        ok: !cancelled && !has_errors && pdf_path.exists() && (exited_ok || pdf_fresh),
         engine,
         pdf: pdf_path.exists().then(|| format!("{OUT_DIR}/{stem}.pdf")),
         diagnostics,
@@ -266,6 +269,10 @@ mod tests {
         assert!(ok.ok, "{}", ok.log);
         assert_eq!(ok.pdf.as_deref(), Some(".typetex/build/main.pdf"));
         assert!(dir.path().join(".typetex/build/main.synctex.gz").exists());
+
+        // Nothing changed: latexmk skips the run, which still counts as a success.
+        let again = build(dir.path(), "main.tex", None, &handle).unwrap();
+        assert!(again.ok, "unchanged rebuild should succeed");
 
         std::fs::write(dir.path().join("main.tex"), "\\documentclass{article}\\begin{document}\n\\nosuchmacro\n\\end{document}\n").unwrap();
         let bad = build(dir.path(), "main.tex", None, &handle).unwrap();

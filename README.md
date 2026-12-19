@@ -1,61 +1,116 @@
-# TypeTeX 2
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="TypeTeX icon">
+</p>
 
-A fast, offline LaTeX editor for Windows, macOS and Linux. Write on the left, see the PDF on the right, and compile on your own computer.
+<h1 align="center">TypeTeX</h1>
 
-> **Status:** 2.0 is being rebuilt from scratch. Done so far: the app shell, project folders, file tree, editor, compiling with latexmk, PDF preview, a problems list, SyncTeX in both directions, an outline, autocomplete for commands, environments, labels and citations, and a Ctrl+K command palette. Plus a TeX setup check with install steps for each OS, new projects from four templates, and a settings panel. Installers and the release are next.
+<p align="center"><strong>Write LaTeX. See it typeset. Everything stays on your computer.</strong><br>
+A small, fast LaTeX editor for Windows, macOS and Linux. No account, no upload, no compile limits.</p>
 
-## Stack
+<p align="center">
+  <a href="https://github.com/hridoy100/TypeTeX/releases/latest/download/TypeTeX-Windows-Setup.exe"><b>Windows</b></a> ·
+  <a href="https://github.com/hridoy100/TypeTeX/releases/latest/download/TypeTeX-Mac-AppleSilicon.dmg"><b>macOS (Apple Silicon)</b></a> ·
+  <a href="https://github.com/hridoy100/TypeTeX/releases/latest/download/TypeTeX-Mac-Intel.dmg"><b>macOS (Intel)</b></a> ·
+  <a href="https://github.com/hridoy100/TypeTeX/releases/latest/download/TypeTeX-Linux.AppImage"><b>Linux (AppImage)</b></a> ·
+  <a href="https://github.com/hridoy100/TypeTeX/releases/latest/download/TypeTeX-Linux.deb"><b>Linux (.deb)</b></a>
+</p>
 
-- **Tauri 2** desktop shell with a **Rust** backend (no bundled server)
-- **Svelte 5 + TypeScript** interface, built with Vite
-- **CodeMirror 6** editor with TypeTeX's own LaTeX highlighting
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot-light.png" alt="TypeTeX with a LaTeX file open on the left and the typeset PDF on the right">
+</picture>
 
-## Develop
+## What it does
 
-Requirements: Node 20+, Rust stable, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+- **Source and PDF side by side.** Compile with Ctrl+Enter or on every save; the preview keeps your place.
+- **Jump between them.** Double-click the PDF to land on the source line. Press Ctrl+Alt+J to see the current line in the PDF.
+- **Readable errors.** Problems are listed under the editor in plain words. Click one to go to the line.
+- **Helpful editor.** LaTeX highlighting, autocomplete for commands, environments, `\ref` labels and `\cite` keys, Ctrl+B / I / M for bold, italic and math, find and replace, an outline of your headings.
+- **Command palette.** Ctrl+K finds any action or file.
+- **Your folders, your files.** Open any folder as a project. Nothing is copied or uploaded. Build output goes in a hidden `.typetex` folder.
+- **Starts you off.** New projects from Blank, Article, Thesis or Slides templates.
+- **Checks your TeX setup** and tells you exactly what to install if something is missing.
+- **pdfLaTeX, XeLaTeX or LuaLaTeX**, chosen per project or with a `% !TeX program = xelatex` line.
+- Light and dark themes. A 3 MB app with no bundled server.
+
+## Install
+
+TypeTeX needs a **TeX distribution** (the free program that turns LaTeX into PDF). If it can't find one, the **TeX setup** screen shows the exact steps for your system.
+
+**Windows 10/11.** Run `TypeTeX-Windows-Setup.exe` (if SmartScreen appears: More info, then Run anyway). Then install MiKTeX and Perl:
+
+```powershell
+winget install --id MiKTeX.MiKTeX --exact
+winget install --id StrawberryPerl.StrawberryPerl --exact
+```
+
+In MiKTeX Console, set **Install missing packages** to **Always**.
+
+**macOS 11+.** Open the DMG for your Mac (Apple menu, About This Mac, Chip) and drag TypeTeX to Applications. The first time, right-click the app and choose Open. If macOS says it is damaged, run `xattr -cr /Applications/TypeTeX.app`. Then install TeX:
 
 ```bash
-npm install
-npm run tauri dev     # desktop app with hot reload
-npm run dev           # interface only, in the browser, with a demo project
-npm test              # interface tests
-cd src-tauri && cargo test   # backend tests
+brew install --cask mactex-no-gui
 ```
 
-## Layout
+**Linux.** Make the AppImage executable and run it, or install the .deb. Then install TeX, for example on Ubuntu:
 
-```
-src/                 Svelte interface
-  lib/api.ts         typed calls into the Rust backend
-  lib/store.svelte.ts  app state (project, open files, settings)
-  lib/editor/        CodeMirror setup, LaTeX mode, formatting commands
-  lib/components/    command bar, file tree, tabs, welcome screen
-src-tauri/src/       Rust backend
-  workspace.rs       project folder access, confined to the project root
-  settings.rs        preferences and recent projects
-  compile.rs         runs latexmk (or the engine directly) into .typetex/build
-  diagnostics.rs     turns the TeX log into errors and warnings with file:line
-  toolchain.rs       finds TeX programs, including outside PATH
-  synctex.rs         source to PDF and PDF to source jumps
-  index.rs           labels and bibliography keys for autocomplete
-  templates.rs       starter projects (blank, article, thesis, slides)
-  project_config.rs  per-project main file and engine in .typetex/project.json
+```bash
+sudo apt install texlive-latex-extra texlive-fonts-recommended latexmk
 ```
 
 ## Shortcuts
 
 | Keys | Action |
 |---|---|
-| Ctrl/⌘ O | Open a project folder |
 | Ctrl/⌘ Enter | Compile |
-| Ctrl/⌘ S | Save and compile (Shift saves all) |
-| Ctrl/⌘ B / I / M | Bold, italic, inline math (toggles) |
-| Ctrl/⌘ F | Find and replace |
-| Ctrl/⌘ \\ | Show or hide the side panel |
-| Ctrl/⌘ K | Command palette: every action and file |
+| Ctrl/⌘ S | Save, and compile if that's on (Shift saves all) |
+| Ctrl/⌘ K | Command palette |
+| Ctrl/⌘ B / I / M | Bold, italic, inline math (press again to undo) |
 | Ctrl/⌘ Alt J | Show the current line in the PDF |
-| Double-click PDF | Jump to the source line |
+| Double-click PDF | Go to the source line |
+| Ctrl/⌘ F | Find and replace |
+| Ctrl/⌘ O | Open a project folder |
+| Ctrl/⌘ , | Settings |
+| Ctrl/⌘ \\ | Show or hide the side panel |
+
+## Build from source
+
+You need Node 20+, Rust, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
+
+```bash
+npm install
+npm run tauri dev            # desktop app with hot reload
+npm run dev                  # interface only, in a browser, with a demo project
+npm test                     # interface tests
+cd src-tauri && cargo test   # backend tests (compile tests run when TeX is installed)
+npm run tauri build          # installers for this platform
+```
+
+Pushing a tag such as `v2.0.0` builds installers for every platform and attaches them to a draft GitHub release.
+
+### How it's put together
+
+- **Tauri 2** shell with a **Rust** backend: project files, the LaTeX build, log parsing, SyncTeX, TeX detection, templates.
+- **Svelte 5 + TypeScript** interface, built with Vite; **CodeMirror 6** editor with TypeTeX's own LaTeX mode; **pdf.js** preview.
+
+```
+src/                    interface
+  lib/api.ts            typed calls into the backend
+  lib/store.svelte.ts   app state
+  lib/editor/           editor setup, LaTeX mode, autocomplete, formatting
+  lib/components/       command bar, file tree, PDF viewer, dialogs
+src-tauri/src/          backend
+  workspace.rs          project folder access, confined to the project root
+  compile.rs            runs latexmk (or the engine) into .typetex/build
+  diagnostics.rs        turns the TeX log into errors and warnings with file:line
+  synctex.rs            source to PDF and PDF to source
+  toolchain.rs          finds TeX programs and reports what is installed
+  index.rs              labels and bibliography keys for autocomplete
+  templates.rs          starter projects
+  project_config.rs     per-project main file and engine
+  settings.rs           preferences and recent projects
+```
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE) © Raihan
