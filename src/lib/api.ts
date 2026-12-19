@@ -44,6 +44,13 @@ export interface BuildOutcome {
   cancelled: boolean;
 }
 
+export interface PdfSpot { page: number; x: number; y: number; width: number; height: number }
+export interface SourceSpot { file: string; line: number }
+export interface ProjectIndex {
+  labels: Array<{ key: string; file: string; line: number }>;
+  citations: Array<{ key: string; title: string | null }>;
+}
+
 export const inDesktopApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -61,6 +68,9 @@ export const api = {
   readBinary: async (path: string) => new Uint8Array(await call<ArrayBuffer>("read_binary", { path })),
   compile: (mainFile: string, engine: Engine | null = null) => call<BuildOutcome>("compile", { mainFile, engine }),
   cancelCompile: () => call<void>("cancel_compile"),
+  syncToPdf: (mainFile: string, file: string, line: number) => call<PdfSpot | null>("sync_to_pdf", { mainFile, file, line }),
+  syncToSource: (mainFile: string, page: number, x: number, y: number) => call<SourceSpot | null>("sync_to_source", { mainFile, page, x, y }),
+  projectIndex: () => call<ProjectIndex>("project_index"),
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
 };

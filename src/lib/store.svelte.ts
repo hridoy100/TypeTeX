@@ -1,5 +1,5 @@
 // App state shared by every component, using Svelte 5 runes.
-import { api, type BuildOutcome, type Entry, type OpenedProject, type Settings } from "./api";
+import { api, type BuildOutcome, type Entry, type OpenedProject, type PdfSpot, type ProjectIndex, type Settings } from "./api";
 import { isEditable, isWithin, movedPath } from "./paths";
 
 interface Buffer {
@@ -25,6 +25,11 @@ class AppStore {
   /** Ask the editor to show a line; `seq` makes repeated requests for the same line fire. */
   reveal = $state<{ path: string; line: number; seq: number } | null>(null);
   private revealSeq = 0;
+  /** Where the PDF viewer should scroll and flash after a source-to-PDF jump. */
+  pdfTarget = $state<(PdfSpot & { seq: number }) | null>(null);
+  index = $state.raw<ProjectIndex>({ labels: [], citations: [] });
+  /** The editor's cursor line, kept up to date for SyncTeX and the outline. */
+  cursorLine = $state(1);
   private rebuildQueued = false;
   notices = $state<Notice[]>([]);
   private noticeId = 0;
@@ -75,6 +80,7 @@ class AppStore {
     this.pdf = null;
     this.mainFile = findMainFile(opened.tree);
     this.settings.recentProjects = [opened.root, ...this.settings.recentProjects.filter((p) => p !== opened.root)].slice(0, 12);
+    this.refreshIndex();
     if (this.mainFile) {
       await this.openFile(this.mainFile);
       this.compile();
@@ -136,6 +142,7 @@ class AppStore {
   /** Save from a user action; also compiles when that setting is on. */
   async saveAndMaybeCompile(path = this.active) {
     await this.save(path);
+    this.refreshIndex();
     if (this.settings.compileOnSave) this.compile();
   }
 
@@ -170,6 +177,26 @@ class AppStore {
   cancelCompile() {
     this.rebuildQueued = false;
     api.cancelCompile();
+  }
+
+  async refreshIndex() {
+    const index = await api.projectIndex().catch(() => null);
+    if (index) this.index = index;
+  }
+
+  /** Source to PDF: show where the given line ended up. */
+  async syncToPdf(path = this.active, line = this.cursorLine) {
+    if (!path || !this.mainFile || !this.pdf) return;
+    const spot = await this.attempt(() => api.syncToPdf(this.mainFile!, path, line));
+    if (spot) this.pdfTarget = { ...spot, seq: ++this.revealSeq };
+    else if (spot === null) this.notify("That line isn't in the PDF yet. Try compiling first.");
+  }
+
+  /** PDF to source: open the file and line that produced this spot. */
+  async syncToSource(page: number, x: number, y: number) {
+    if (!this.mainFile) return;
+    const spot = await this.attempt(() => api.syncToSource(this.mainFile!, page, x, y));
+    if (spot) await this.revealLine(spot.file, spot.line);
   }
 
   setMainFile(path: string) {

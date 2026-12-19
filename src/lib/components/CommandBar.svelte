@@ -3,7 +3,7 @@
   import { app } from "../store.svelte";
   import { pickFolder } from "../api";
 
-  let { dark, onToggleTheme, onToggleRail }: { dark: boolean; onToggleTheme: () => void; onToggleRail: () => void } = $props();
+  let { dark, onToggleTheme, onToggleRail, onPalette }: { dark: boolean; onToggleTheme: () => void; onToggleRail: () => void; onPalette: () => void } = $props();
 
   async function openFolder() {
     const path = await pickFolder();
@@ -23,6 +23,10 @@
       </button>
     {/if}
   </div>
+
+  {#if app.project}
+    <button class="search" onclick={onPalette}><span>Search commands and files</span><kbd>Ctrl K</kbd></button>
+  {/if}
 
   <div class="right">
     {#if app.project}
@@ -51,6 +55,15 @@
     -webkit-app-region: drag;
   }
   .bar button { -webkit-app-region: no-drag; }
+  .left, .right { flex: 1; }
+  .right { justify-content: flex-end; }
+  .search {
+    -webkit-app-region: no-drag;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    width: min(360px, 32vw); height: 28px; padding: 0 6px 0 12px;
+    border: 1px solid var(--rule); border-radius: 7px; background: var(--paper-raised); color: var(--ink-faint);
+  }
+  .search:hover { border-color: var(--ink-faint); }
   .left, .right { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .mark {
     font: 700 17px/1 var(--font-display);

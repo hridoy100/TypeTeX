@@ -87,6 +87,12 @@ export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promi
         ],
       });
     }
+    case "sync_to_pdf": return r({ page: 1, x: 140, y: a.file.includes("method") ? 342 : 258, width: 330, height: 14 });
+    case "sync_to_source": return r({ file: a.y > 330 ? "chapters/method.tex" : "main.tex", line: a.y > 330 ? 2 : 12 });
+    case "project_index": {
+      const labels = [...files].flatMap(([file, text]) => [...text.matchAll(/\\label\{([^}]+)\}/g)].map((m) => ({ key: m[1], file, line: 1 })));
+      return r({ labels, citations: [{ key: "knuth1984", title: "The TeXbook" }] });
+    }
     case "cancel_compile": return r(undefined);
     case "read_binary": {
       const { default: url } = await import("./demo-assets/sample.pdf?url");

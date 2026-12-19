@@ -2,7 +2,7 @@
 
 A fast, offline LaTeX editor for Windows, macOS and Linux. Write on the left, see the PDF on the right, and compile on your own computer.
 
-> **Status:** 2.0 is being rebuilt from scratch. Done so far: the app shell, project folders, file tree, editor, compiling with latexmk, PDF preview and a problems list. SyncTeX, outline and autocomplete are next.
+> **Status:** 2.0 is being rebuilt from scratch. Done so far: the app shell, project folders, file tree, editor, compiling with latexmk, PDF preview, a problems list, SyncTeX in both directions, an outline, autocomplete for commands, environments, labels and citations, and a Ctrl+K command palette. TeX setup, templates and settings are next.
 
 ## Stack
 
@@ -36,6 +36,8 @@ src-tauri/src/       Rust backend
   compile.rs         runs latexmk (or the engine directly) into .typetex/build
   diagnostics.rs     turns the TeX log into errors and warnings with file:line
   toolchain.rs       finds TeX programs, including outside PATH
+  synctex.rs         source to PDF and PDF to source jumps
+  index.rs           labels and bibliography keys for autocomplete
 ```
 
 ## Shortcuts
@@ -47,7 +49,10 @@ src-tauri/src/       Rust backend
 | Ctrl/⌘ S | Save and compile (Shift saves all) |
 | Ctrl/⌘ B / I / M | Bold, italic, inline math (toggles) |
 | Ctrl/⌘ F | Find and replace |
-| Ctrl/⌘ \\ | Show or hide the file panel |
+| Ctrl/⌘ \\ | Show or hide the side panel |
+| Ctrl/⌘ K | Command palette: every action and file |
+| Ctrl/⌘ Alt J | Show the current line in the PDF |
+| Double-click PDF | Jump to the source line |
 
 ## License
 
