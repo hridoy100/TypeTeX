@@ -8,6 +8,9 @@
   import PdfViewer from "./lib/components/PdfViewer.svelte";
   import ProblemsDrawer from "./lib/components/ProblemsDrawer.svelte";
   import Notices from "./lib/components/Notices.svelte";
+  import TexSetup from "./lib/components/TexSetup.svelte";
+  import NewProject from "./lib/components/NewProject.svelte";
+  import SettingsSheet from "./lib/components/SettingsSheet.svelte";
   import Editor from "./lib/editor/Editor.svelte";
   import { app } from "./lib/store.svelte";
   import { pickFolder } from "./lib/api";
@@ -15,6 +18,14 @@
   let railOpen = $state(true);
   let railTab = $state<"files" | "outline">("files");
   let paletteOpen = $state(false);
+  let texSetupOpen = $state(false);
+  let newProjectOpen = $state(false);
+  let settingsOpen = $state(false);
+
+  // Offer the setup guide as soon as a compile reports that TeX is missing.
+  $effect(() => {
+    if (app.texMissing) texSetupOpen = true;
+  });
 
   async function openFolder() {
     const p = await pickFolder();
@@ -24,6 +35,9 @@
   function actions(): Action[] {
     const list: Action[] = [
       { id: "open", title: "Open project folder", hint: "Ctrl O", run: openFolder },
+      { id: "new", title: "New project from a template", run: () => (newProjectOpen = true) },
+      { id: "settings", title: "Settings", hint: "Ctrl ,", run: () => (settingsOpen = true) },
+      { id: "tex", title: "Check TeX setup", run: () => (texSetupOpen = true) },
       { id: "theme", title: dark ? "Switch to light theme" : "Switch to dark theme", run: toggleTheme },
     ];
     if (app.project) {
@@ -110,6 +124,9 @@
     } else if (e.key.toLowerCase() === "o") {
       e.preventDefault();
       openFolder();
+    } else if (e.key === ",") {
+      e.preventDefault();
+      settingsOpen = true;
     } else if (e.key === "\\") {
       e.preventDefault();
       railOpen = !railOpen;
@@ -130,7 +147,7 @@
 <svelte:window onkeydown={onKey} onbeforeunload={beforeUnload} />
 
 <div class="shell">
-  <CommandBar {dark} onToggleTheme={toggleTheme} onToggleRail={() => (railOpen = !railOpen)} onPalette={() => (paletteOpen = true)} />
+  <CommandBar {dark} onToggleTheme={toggleTheme} onToggleRail={() => (railOpen = !railOpen)} onPalette={() => (paletteOpen = true)} onSettings={() => (settingsOpen = true)} />
 
   {#if app.project}
     <div class="body">
@@ -152,12 +169,15 @@
       </div>
     </div>
   {:else}
-    <div class="body"><Welcome /></div>
+    <div class="body"><Welcome onNew={() => (newProjectOpen = true)} onTexSetup={() => (texSetupOpen = true)} /></div>
   {/if}
 </div>
 
 <Notices />
 <CommandPalette bind:open={paletteOpen} {actions} />
+<TexSetup bind:open={texSetupOpen} />
+<NewProject bind:open={newProjectOpen} />
+<SettingsSheet bind:open={settingsOpen} onTexSetup={() => (texSetupOpen = true)} />
 
 <style>
   .shell { height: 100%; display: flex; flex-direction: column; }

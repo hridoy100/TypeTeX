@@ -112,6 +112,7 @@ pub fn build(root: &Path, main_file: &str, engine: Option<Engine>, handle: &Buil
 
     let out_dir = root.join(OUT_DIR);
     std::fs::create_dir_all(&out_dir)?;
+    mirror_folders(root, &out_dir)?;
     let stem = Path::new(main_file).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let out_arg = format!("-outdir={}", out_dir.display());
 
@@ -146,6 +147,10 @@ pub fn build(root: &Path, main_file: &str, engine: Option<Engine>, handle: &Buil
             .args(&args)
             .current_dir(root)
             .env("PATH", toolchain::child_path())
+            // Stop TeX Live from wrapping log lines at 79 characters, which would split messages.
+            .env("max_print_line", "10000")
+            .env("error_line", "254")
+            .env("half_error_line", "238")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -164,7 +169,7 @@ pub fn build(root: &Path, main_file: &str, engine: Option<Engine>, handle: &Buil
     let log = std::fs::read(out_dir.join(format!("{stem}.log")))
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .unwrap_or(console);
-    let diagnostics = parse_log(&log);
+    let diagnostics = localize(parse_log(&log), root);
     let pdf_path = out_dir.join(format!("{stem}.pdf"));
     let has_errors = diagnostics.iter().any(|d| d.severity == Severity::Error);
     // A PDF left over from an earlier run doesn't count as success.
@@ -185,6 +190,47 @@ pub fn build(root: &Path, main_file: &str, engine: Option<Engine>, handle: &Buil
     })
 }
 
+/// TeX writes an .aux file per \include'd file next to where it would be in the
+/// output folder, and fails if that subfolder is missing. Recreate the
+/// project's folder layout inside the output folder first.
+fn mirror_folders(src: &Path, dst: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(src)?.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) || name_str.starts_with('.') || name_str == "node_modules" {
+            continue;
+        }
+        let target = dst.join(&name);
+        std::fs::create_dir_all(&target)?;
+        mirror_folders(&entry.path(), &target)?;
+    }
+    Ok(())
+}
+
+/// Make file paths project-relative. Problems inside system files (packages)
+/// keep the file name in the message but are not clickable.
+fn localize(diagnostics: Vec<Diagnostic>, root: &Path) -> Vec<Diagnostic> {
+    let root_str = root.display().to_string().replace('\\', "/");
+    diagnostics
+        .into_iter()
+        .map(|mut d| {
+            if let Some(file) = d.file.take() {
+                let is_absolute = file.starts_with('/') || file.chars().nth(1) == Some(':');
+                if let Some(rel) = file.strip_prefix(&root_str) {
+                    d.file = Some(rel.trim_start_matches('/').to_string());
+                } else if is_absolute {
+                    let name = file.rsplit('/').next().unwrap_or(&file);
+                    d.message = format!("{} (in {name})", d.message);
+                    d.line = None;
+                } else {
+                    d.file = Some(file);
+                }
+            }
+            d
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +241,15 @@ mod tests {
         assert_eq!(Engine::from_magic_comment("%!TEX TS-program = LuaLaTeX\n"), Some(Engine::Lualatex));
         assert_eq!(Engine::from_magic_comment("\\documentclass{article}\n% !TeX program = xelatex"), None);
         assert_eq!(Engine::from_magic_comment("% just a comment\n"), None);
+    }
+
+    #[test]
+    fn localizes_paths() {
+        let d = |file: &str| Diagnostic { severity: Severity::Error, file: Some(file.into()), line: Some(3), message: "Oops".into() };
+        let out = localize(vec![d("/proj/ch/a.tex"), d("/usr/share/tex/hyperref.sty"), d("main.tex")], Path::new("/proj"));
+        assert_eq!(out[0].file.as_deref(), Some("ch/a.tex"));
+        assert_eq!((out[1].file.as_deref(), out[1].line, out[1].message.as_str()), (None, None, "Oops (in hyperref.sty)"));
+        assert_eq!(out[2].file.as_deref(), Some("main.tex"));
     }
 
     /// Runs only where a TeX distribution is installed.

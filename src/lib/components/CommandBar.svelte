@@ -3,7 +3,7 @@
   import { app } from "../store.svelte";
   import { pickFolder } from "../api";
 
-  let { dark, onToggleTheme, onToggleRail, onPalette }: { dark: boolean; onToggleTheme: () => void; onToggleRail: () => void; onPalette: () => void } = $props();
+  let { dark, onToggleTheme, onToggleRail, onPalette, onSettings }: { dark: boolean; onToggleTheme: () => void; onToggleRail: () => void; onPalette: () => void; onSettings: () => void } = $props();
 
   async function openFolder() {
     const path = await pickFolder();
@@ -40,6 +40,7 @@
       {/if}
     {/if}
     <button class="btn" title="Switch theme" onclick={onToggleTheme}><Icon name={dark ? "sun" : "moon"} /></button>
+    <button class="btn" title="Settings (Ctrl+,)" onclick={onSettings}><Icon name="gear" /></button>
   </div>
 </header>
 

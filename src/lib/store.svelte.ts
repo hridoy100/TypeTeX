@@ -1,5 +1,5 @@
 // App state shared by every component, using Svelte 5 runes.
-import { api, type BuildOutcome, type Entry, type OpenedProject, type PdfSpot, type ProjectIndex, type Settings } from "./api";
+import { api, type BuildOutcome, type Engine, type Entry, type OpenedProject, type PdfSpot, type ProjectIndex, type Settings } from "./api";
 import { isEditable, isWithin, movedPath } from "./paths";
 
 interface Buffer {
@@ -18,6 +18,10 @@ class AppStore {
   settings = $state<Settings>({ recentProjects: [], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true });
   /** The document that gets compiled (the one with \documentclass). */
   mainFile = $state<string | null>(null);
+  /** Engine chosen for this project; null follows % !TeX program, else pdfLaTeX. */
+  engine = $state<Engine | null>(null);
+  /** Set when a compile fails because TeX is missing, to offer the setup guide. */
+  texMissing = $state(false);
   building = $state(false);
   outcome = $state<BuildOutcome | null>(null);
   /** Latest PDF bytes; replaced (not mutated) on every successful build. */
@@ -78,7 +82,9 @@ class AppStore {
     this.active = null;
     this.outcome = null;
     this.pdf = null;
-    this.mainFile = findMainFile(opened.tree);
+    const configured = opened.config.mainFile;
+    this.mainFile = configured && treeHas(opened.tree, configured) ? configured : findMainFile(opened.tree);
+    this.engine = opened.config.engine;
     this.settings.recentProjects = [opened.root, ...this.settings.recentProjects.filter((p) => p !== opened.root)].slice(0, 12);
     this.refreshIndex();
     if (this.mainFile) {
@@ -158,8 +164,16 @@ class AppStore {
     await this.saveAll();
     this.building = true;
     try {
-      const outcome = await this.attempt(() => api.compile(main));
-      if (!outcome) return;
+      let outcome: BuildOutcome | undefined;
+      try {
+        outcome = await api.compile(main, this.engine);
+        this.texMissing = false;
+      } catch (e) {
+        const text = String(e);
+        if (text.includes("Install a TeX distribution")) this.texMissing = true;
+        else this.notify(text, "error");
+        return;
+      }
       this.outcome = outcome;
       if (outcome.pdf && !outcome.cancelled) {
         const bytes = await this.attempt(() => api.readBinary(outcome.pdf!));
@@ -199,9 +213,19 @@ class AppStore {
     if (spot) await this.revealLine(spot.file, spot.line);
   }
 
+  private saveConfig() {
+    this.attempt(() => api.saveProjectConfig({ mainFile: this.mainFile, engine: this.engine }));
+  }
+
   setMainFile(path: string) {
     this.mainFile = path;
+    this.saveConfig();
     this.notify(`${path} is now the main document`);
+  }
+
+  setEngine(engine: Engine | null) {
+    this.engine = engine;
+    this.saveConfig();
   }
 
   async revealLine(path: string, line: number) {
@@ -238,6 +262,10 @@ class AppStore {
     for (const p of this.openPaths.filter((p) => isWithin(p, path))) this.closeFile(p);
     await this.refreshTree();
   }
+}
+
+function treeHas(tree: Entry[], path: string): boolean {
+  return tree.some((e) => e.path === path || (e.children ? treeHas(e.children, path) : false));
 }
 
 /** Pick the file to open first: main.tex if present, else the first top-level .tex file. */

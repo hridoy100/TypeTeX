@@ -70,7 +70,7 @@ pub fn parse_log(log: &str) -> Vec<Diagnostic> {
                     severity: Severity::Error,
                     file: current(&files).cloned(),
                     line: line_no,
-                    message: msg.trim().to_string(),
+                    message: msg.trim().trim_start_matches("LaTeX Error: ").to_string(),
                 },
             );
             i += 1;
@@ -92,6 +92,10 @@ pub fn parse_log(log: &str) -> Vec<Diagnostic> {
 }
 
 fn push_unique(out: &mut Vec<Diagnostic>, d: Diagnostic) {
+    // "Fatal error occurred, no output PDF" only repeats what the real error said.
+    if d.message.starts_with("==> Fatal error occurred") {
+        return;
+    }
     if !out.contains(&d) {
         out.push(d);
     }

@@ -2,7 +2,7 @@
 
 A fast, offline LaTeX editor for Windows, macOS and Linux. Write on the left, see the PDF on the right, and compile on your own computer.
 
-> **Status:** 2.0 is being rebuilt from scratch. Done so far: the app shell, project folders, file tree, editor, compiling with latexmk, PDF preview, a problems list, SyncTeX in both directions, an outline, autocomplete for commands, environments, labels and citations, and a Ctrl+K command palette. TeX setup, templates and settings are next.
+> **Status:** 2.0 is being rebuilt from scratch. Done so far: the app shell, project folders, file tree, editor, compiling with latexmk, PDF preview, a problems list, SyncTeX in both directions, an outline, autocomplete for commands, environments, labels and citations, and a Ctrl+K command palette. Plus a TeX setup check with install steps for each OS, new projects from four templates, and a settings panel. Installers and the release are next.
 
 ## Stack
 
@@ -38,6 +38,8 @@ src-tauri/src/       Rust backend
   toolchain.rs       finds TeX programs, including outside PATH
   synctex.rs         source to PDF and PDF to source jumps
   index.rs           labels and bibliography keys for autocomplete
+  templates.rs       starter projects (blank, article, thesis, slides)
+  project_config.rs  per-project main file and engine in .typetex/project.json
 ```
 
 ## Shortcuts
