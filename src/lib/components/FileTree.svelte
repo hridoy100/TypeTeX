@@ -64,7 +64,7 @@
 
 <section class="tree" oncontextmenu={(e) => openMenu(e, null)} role="tree" tabindex="-1">
   <header>
-    <span>Files</span>
+    <span></span>
     <div>
       <button class="btn icon" title="New file" onclick={() => startCreate(false)}><Icon name="plus" /></button>
       <button class="btn icon" title="New folder" onclick={() => startCreate(true)}><Icon name="folder-plus" /></button>

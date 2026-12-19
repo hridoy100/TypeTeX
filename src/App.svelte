@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import CommandBar from "./lib/components/CommandBar.svelte";
-  import FileTree from "./lib/components/FileTree.svelte";
+  import Rail from "./lib/components/Rail.svelte";
+  import CommandPalette, { type Action } from "./lib/components/CommandPalette.svelte";
   import Tabs from "./lib/components/Tabs.svelte";
   import Welcome from "./lib/components/Welcome.svelte";
   import PdfViewer from "./lib/components/PdfViewer.svelte";
@@ -12,6 +13,47 @@
   import { pickFolder } from "./lib/api";
 
   let railOpen = $state(true);
+  let railTab = $state<"files" | "outline">("files");
+  let paletteOpen = $state(false);
+
+  async function openFolder() {
+    const p = await pickFolder();
+    if (p) app.openProject(p);
+  }
+
+  function actions(): Action[] {
+    const list: Action[] = [
+      { id: "open", title: "Open project folder", hint: "Ctrl O", run: openFolder },
+      { id: "theme", title: dark ? "Switch to light theme" : "Switch to dark theme", run: toggleTheme },
+    ];
+    if (app.project) {
+      list.unshift(
+        { id: "compile", title: "Compile", hint: "Ctrl ↵", run: () => app.compile() },
+        { id: "save", title: "Save", hint: "Ctrl S", run: () => app.saveAndMaybeCompile() },
+        { id: "save-all", title: "Save all files", hint: "Ctrl ⇧ S", run: () => app.saveAll() },
+        { id: "sync", title: "Show this line in the PDF", hint: "Ctrl Alt J", run: () => app.syncToPdf() },
+      );
+      list.push(
+        { id: "files", title: "Show files", run: () => { railOpen = true; railTab = "files"; } },
+        { id: "outline", title: "Show outline", run: () => { railOpen = true; railTab = "outline"; } },
+        { id: "rail", title: railOpen ? "Hide side panel" : "Show side panel", hint: "Ctrl \\", run: () => (railOpen = !railOpen) },
+        {
+          id: "auto",
+          title: app.settings.compileOnSave ? "Stop compiling on save" : "Compile on save",
+          run: () => app.updateSettings({ compileOnSave: !app.settings.compileOnSave }),
+        },
+        { id: "wrap", title: app.settings.wordWrap ? "Turn off word wrap" : "Turn on word wrap", run: () => app.updateSettings({ wordWrap: !app.settings.wordWrap }) },
+        { id: "bigger", title: "Larger editor text", run: () => app.updateSettings({ editorFontSize: Math.min(24, app.settings.editorFontSize + 1) }) },
+        { id: "smaller", title: "Smaller editor text", run: () => app.updateSettings({ editorFontSize: Math.max(10, app.settings.editorFontSize - 1) }) },
+        { id: "close", title: "Close project", run: () => app.closeProject() },
+      );
+      if (app.active?.endsWith(".tex") && app.active !== app.mainFile) {
+        const path = app.active;
+        list.push({ id: "main", title: `Compile ${path} as the main document`, run: () => app.setMainFile(path) });
+      }
+    }
+    return list;
+  }
   let railWidth = $state(240);
   let editorShare = $state(0.5); // fraction of the work area given to the editor
   let workArea: HTMLDivElement | undefined = $state();
@@ -62,10 +104,12 @@
   async function onKey(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
-    if (e.key.toLowerCase() === "o") {
+    if (e.key.toLowerCase() === "k" || (e.shiftKey && e.key.toLowerCase() === "p")) {
       e.preventDefault();
-      const p = await pickFolder();
-      if (p) app.openProject(p);
+      paletteOpen = !paletteOpen;
+    } else if (e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      openFolder();
     } else if (e.key === "\\") {
       e.preventDefault();
       railOpen = !railOpen;
@@ -86,12 +130,12 @@
 <svelte:window onkeydown={onKey} onbeforeunload={beforeUnload} />
 
 <div class="shell">
-  <CommandBar {dark} onToggleTheme={toggleTheme} onToggleRail={() => (railOpen = !railOpen)} />
+  <CommandBar {dark} onToggleTheme={toggleTheme} onToggleRail={() => (railOpen = !railOpen)} onPalette={() => (paletteOpen = true)} />
 
   {#if app.project}
     <div class="body">
       {#if railOpen}
-        <nav class="rail" style:width="{railWidth}px"><FileTree /></nav>
+        <nav class="rail" style:width="{railWidth}px"><Rail bind:tab={railTab} /></nav>
         <div class="handle" role="separator" aria-orientation="vertical" onpointerdown={dragRail}></div>
       {/if}
       <div class="work" bind:this={workArea}>
@@ -113,6 +157,7 @@
 </div>
 
 <Notices />
+<CommandPalette bind:open={paletteOpen} {actions} />
 
 <style>
   .shell { height: 100%; display: flex; flex-direction: column; }

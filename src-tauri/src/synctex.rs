@@ -1,0 +1,150 @@
+//! Jumping between source lines and PDF positions with the `synctex` tool that
+//! ships with every TeX distribution.
+
+use serde::Serialize;
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+
+use crate::compile::OUT_DIR;
+use crate::error::{Error, Result};
+use crate::toolchain;
+
+/// A highlighted area in the PDF, in PDF points from the page's top-left corner.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PdfSpot {
+    pub page: u32,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SourceSpot {
+    /// Project-relative path.
+    pub file: String,
+    pub line: u32,
+}
+
+fn run(root: &Path, args: &[String]) -> Result<String> {
+    let exe = toolchain::find("synctex").ok_or(Error::NoTex("synctex".into()))?;
+    let out = Command::new(exe).args(args).current_dir(root).env("PATH", toolchain::child_path()).output()?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn pdf_for(root: &Path, main_file: &str) -> PathBuf {
+    let stem = Path::new(main_file).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    root.join(OUT_DIR).join(format!("{stem}.pdf"))
+}
+
+/// Source line to PDF position.
+pub fn forward(root: &Path, main_file: &str, file: &str, line: u32) -> Result<Option<PdfSpot>> {
+    let pdf = pdf_for(root, main_file);
+    // TeX records input names as it saw them, usually "./chapters/x.tex" or "chapters/x.tex".
+    for name in [format!("./{file}"), file.to_string(), root.join(file).display().to_string()] {
+        let args = vec!["view".into(), "-i".into(), format!("{line}:0:{name}"), "-o".into(), pdf.display().to_string()];
+        if let Some(spot) = parse_view(&run(root, &args)?) {
+            return Ok(Some(spot));
+        }
+    }
+    Ok(None)
+}
+
+/// PDF position (points from top-left) to source line.
+pub fn inverse(root: &Path, main_file: &str, page: u32, x: f64, y: f64) -> Result<Option<SourceSpot>> {
+    let pdf = pdf_for(root, main_file);
+    let args = vec!["edit".into(), "-o".into(), format!("{page}:{x:.2}:{y:.2}:{}", pdf.display())];
+    Ok(parse_edit(&run(root, &args)?, root))
+}
+
+fn field<'a>(block: &'a str, key: &str) -> Option<&'a str> {
+    block.lines().find_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix(':')))
+}
+
+/// Read the first result of `synctex view`. `h`/`v` are the box's left edge and
+/// baseline; `W`/`H` its size, so its top is `v - H`.
+pub fn parse_view(out: &str) -> Option<PdfSpot> {
+    let start = out.find("SyncTeX result begin")?;
+    let block = &out[start..];
+    let num = |k: &str| field(block, k).and_then(|v| v.trim().parse::<f64>().ok());
+    let page = field(block, "Page")?.trim().parse().ok()?;
+    let (h, v, w, hgt) = (num("h")?, num("v")?, num("W").unwrap_or(0.0), num("H").unwrap_or(0.0));
+    Some(PdfSpot { page, x: h, y: v - hgt, width: w, height: hgt })
+}
+
+pub fn parse_edit(out: &str, root: &Path) -> Option<SourceSpot> {
+    let start = out.find("SyncTeX result begin")?;
+    let block = &out[start..];
+    let input = field(block, "Input")?.trim();
+    let line: u32 = field(block, "Line")?.trim().parse().ok()?;
+    if line == 0 {
+        return None;
+    }
+    Some(SourceSpot { file: relative_to(Path::new(input), root)?, line })
+}
+
+/// Normalise `/root/./chapters/x.tex` (or `./chapters/x.tex`) to `chapters/x.tex`.
+fn relative_to(input: &Path, root: &Path) -> Option<String> {
+    let joined = if input.is_absolute() { input.to_path_buf() } else { root.join(input) };
+    let mut clean = PathBuf::new();
+    for c in joined.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                clean.pop();
+            }
+            other => clean.push(other),
+        }
+    }
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let clean = std::fs::canonicalize(&clean).unwrap_or(clean);
+    let rel = clean.strip_prefix(&root).ok()?;
+    Some(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compile::{build, BuildHandle};
+
+    #[test]
+    fn parses_view_output() {
+        let out = "This is SyncTeX\nSyncTeX result begin\nOutput:main.pdf\nPage:2\nx:303.1\ny:354.4\nh:272.85\nv:364.27\nW:64.5\nH:26.7\nSyncTeX result end\n";
+        let s = parse_view(out).unwrap();
+        assert_eq!(s.page, 2);
+        assert!((s.x - 272.85).abs() < 1e-9);
+        assert!((s.y - (364.27 - 26.7)).abs() < 1e-9);
+        assert!(parse_view("SyncTeX ERROR: No SyncTeX available").is_none());
+    }
+
+    #[test]
+    fn parses_edit_output_relative_to_root() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("chapters")).unwrap();
+        std::fs::write(dir.path().join("chapters/method.tex"), "").unwrap();
+        let out = format!("SyncTeX result begin\nInput:{}/./chapters/method.tex\nLine:2\nColumn:-1\n", dir.path().display());
+        assert_eq!(parse_edit(&out, dir.path()), Some(SourceSpot { file: "chapters/method.tex".into(), line: 2 }));
+    }
+
+    /// Full round trip; runs only where TeX is installed.
+    #[test]
+    fn round_trips_through_a_real_pdf() {
+        if toolchain::find("pdflatex").is_none() || toolchain::find("synctex").is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("ch")).unwrap();
+        std::fs::write(dir.path().join("ch/one.tex"), "Second file text.\n").unwrap();
+        std::fs::write(
+            dir.path().join("main.tex"),
+            "\\documentclass{article}\n\\begin{document}\nFirst paragraph.\n\n\\input{ch/one}\n\\end{document}\n",
+        )
+        .unwrap();
+        assert!(build(dir.path(), "main.tex", None, &BuildHandle::default()).unwrap().ok);
+
+        let spot = forward(dir.path(), "main.tex", "ch/one.tex", 1).unwrap().expect("forward result");
+        assert_eq!(spot.page, 1);
+        let back = inverse(dir.path(), "main.tex", spot.page, spot.x + 2.0, spot.y + spot.height / 2.0).unwrap().expect("inverse result");
+        assert_eq!(back, SourceSpot { file: "ch/one.tex".into(), line: 1 });
+    }
+}

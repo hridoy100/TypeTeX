@@ -118,6 +118,35 @@
     currentPage = acc + 1;
   }
 
+  /** Double-click a page: find the source line that produced that spot. */
+  function onDblClick(e: MouseEvent) {
+    const box = (e.target as HTMLElement).closest<HTMLElement>(".page");
+    if (!box) return;
+    const rect = box.getBoundingClientRect();
+    const page = Number(box.dataset.index) + 1;
+    app.syncToSource(page, (e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale);
+  }
+
+  // Scroll to and briefly flash the area a source line was typeset into.
+  let flash = $state<{ left: number; top: number; width: number; height: number; key: number } | null>(null);
+  $effect(() => {
+    const t = app.pdfTarget;
+    if (!t || !pages.length) return;
+    const box = pagesEl.children[t.page - 1] as HTMLElement | undefined;
+    if (!box) return;
+    const pad = 4;
+    const area = {
+      left: box.offsetLeft + t.x * scale - pad,
+      top: box.offsetTop + t.y * scale - pad,
+      width: Math.max(t.width * scale, 40) + pad * 2,
+      height: Math.max(t.height * scale, 12) + pad * 2,
+    };
+    scroller.scrollTo({ top: area.top - scroller.clientHeight / 3, behavior: "smooth" });
+    flash = { ...area, key: t.seq };
+    const seq = t.seq;
+    setTimeout(() => { if (flash?.key === seq) flash = null; }, 1600);
+  });
+
   function zoom(step: number) {
     const next = Math.min(4, Math.max(0.25, Math.round((scale + step) * 100) / 100));
     const ratio = scroller.scrollTop / Math.max(1, scroller.scrollHeight);
@@ -175,8 +204,14 @@
       <button class="btn" class:on={fit === "page"} onclick={() => setFit("page")}>Whole page</button>
     </div>
   </div>
-  <div class="scroller" bind:this={scroller} onscroll={onScroll} onwheel={onWheel}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="scroller" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} ondblclick={onDblClick} title="Double-click to jump to the source">
     <div class="pages-wrap" bind:this={pagesEl}></div>
+    {#if flash}
+      {#key flash.key}
+        <div class="flash" style:left="{flash.left}px" style:top="{flash.top}px" style:width="{flash.width}px" style:height="{flash.height}px"></div>
+      {/key}
+    {/if}
     {#if !app.pdf}
       <div class="empty">
         <div class="sheet">
@@ -206,7 +241,14 @@
   .zoom .btn.on { color: var(--accent); }
   .pct { width: 44px; text-align: center; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
   .scroller { flex: 1; overflow: auto; position: relative; }
-  .pages-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 24px 40px; width: max-content; min-width: 100%; }
+  .flash {
+    position: absolute; pointer-events: none; border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    outline: 2px solid var(--accent);
+    animation: fade 1.6s ease-out forwards;
+  }
+  @keyframes fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+  .pages-wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 24px 40px; width: max-content; min-width: 100%; }
   .pages-wrap :global(.page) {
     background: white; flex: none;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 28px rgb(0 0 0 / 0.08);

@@ -4,7 +4,8 @@
   import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from "@codemirror/view";
   import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
   import { bracketMatching, indentOnInput } from "@codemirror/language";
-  import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+  import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
+  import { latexCompletions } from "./completion";
   import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
   import { latex } from "./latex";
   import { paperTheme, paperHighlight } from "./theme";
@@ -30,6 +31,7 @@
       bracketMatching(),
       closeBrackets(),
       highlightSelectionMatches(),
+      autocompletion({ override: [latexCompletions({ labels: () => app.index.labels, citations: () => app.index.citations })], icons: false }),
       latex,
       paperTheme,
       paperHighlight,
@@ -38,6 +40,8 @@
       keymap.of([
         { key: "Mod-s", run: () => (app.saveAndMaybeCompile(path), true), preventDefault: true },
         { key: "Mod-Enter", run: () => (app.compile(), true), preventDefault: true },
+        { key: "Mod-Alt-j", run: () => (app.syncToPdf(path), true), preventDefault: true },
+        ...completionKeymap,
         { key: "Mod-b", run: wrapSelection("\\textbf{", "}") },
         { key: "Mod-i", run: wrapSelection("\\textit{", "}") },
         { key: "Mod-m", run: wrapSelection("$", "$") },
@@ -49,6 +53,7 @@
       ]),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) app.edit(path, u.state.doc.toString());
+        if (u.selectionSet || u.docChanged) app.cursorLine = u.state.doc.lineAt(u.state.selection.main.head).number;
       }),
     ];
   }

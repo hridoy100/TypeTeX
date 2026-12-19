@@ -3,7 +3,9 @@
 mod compile;
 mod diagnostics;
 mod error;
+mod index;
 mod settings;
+mod synctex;
 mod toolchain;
 mod workspace;
 
@@ -99,9 +101,29 @@ fn read_binary(path: String, state: State<AppState>) -> Result<Response> {
 
 #[tauri::command]
 async fn compile(main_file: String, engine: Option<Engine>, state: State<'_, AppState>) -> Result<BuildOutcome> {
-    let root = state.with_workspace(|ws| Ok(ws.root().to_path_buf()))?;
+    let root = project_root(&state)?;
     let handle = state.build.clone();
     tauri::async_runtime::spawn_blocking(move || compile::build(&root, &main_file, engine, &handle))
+        .await
+        .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?
+}
+
+fn project_root(state: &State<AppState>) -> Result<PathBuf> {
+    state.with_workspace(|ws| Ok(ws.root().to_path_buf()))
+}
+
+#[tauri::command]
+async fn sync_to_pdf(main_file: String, file: String, line: u32, state: State<'_, AppState>) -> Result<Option<synctex::PdfSpot>> {
+    let root = project_root(&state)?;
+    tauri::async_runtime::spawn_blocking(move || synctex::forward(&root, &main_file, &file, line))
+        .await
+        .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?
+}
+
+#[tauri::command]
+async fn sync_to_source(main_file: String, page: u32, x: f64, y: f64, state: State<'_, AppState>) -> Result<Option<synctex::SourceSpot>> {
+    let root = project_root(&state)?;
+    tauri::async_runtime::spawn_blocking(move || synctex::inverse(&root, &main_file, page, x, y))
         .await
         .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?
 }
@@ -109,6 +131,11 @@ async fn compile(main_file: String, engine: Option<Engine>, state: State<'_, App
 #[tauri::command]
 fn cancel_compile(state: State<AppState>) {
     state.build.cancel();
+}
+
+#[tauri::command]
+fn project_index(state: State<AppState>) -> Result<index::ProjectIndex> {
+    state.with_workspace(index::scan)
 }
 
 #[tauri::command]
@@ -149,6 +176,9 @@ pub fn run() {
             read_binary,
             compile,
             cancel_compile,
+            sync_to_pdf,
+            sync_to_source,
+            project_index,
             get_settings,
             save_settings,
         ])
