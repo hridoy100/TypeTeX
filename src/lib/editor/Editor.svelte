@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { EditorState, Compartment, type Extension } from "@codemirror/state";
+  import { EditorState, EditorSelection, Compartment, type Extension } from "@codemirror/state";
   import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from "@codemirror/view";
   import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
   import { bracketMatching, indentOnInput } from "@codemirror/language";
@@ -36,7 +36,8 @@
       wrapping.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
       fontSize.of(EditorView.theme({ ".cm-scroller": { fontSize: `${app.settings.editorFontSize}px` } })),
       keymap.of([
-        { key: "Mod-s", run: () => (app.save(path), true), preventDefault: true },
+        { key: "Mod-s", run: () => (app.saveAndMaybeCompile(path), true), preventDefault: true },
+        { key: "Mod-Enter", run: () => (app.compile(), true), preventDefault: true },
         { key: "Mod-b", run: wrapSelection("\\textbf{", "}") },
         { key: "Mod-i", run: wrapSelection("\\textit{", "}") },
         { key: "Mod-m", run: wrapSelection("$", "$") },
@@ -80,6 +81,18 @@
   // Forget cached states for files that were closed.
   $effect(() => {
     for (const p of [...states.keys()]) if (!app.openPaths.includes(p)) states.delete(p);
+  });
+
+  // Jump to a line when asked (from the problems list, and later from SyncTeX).
+  $effect(() => {
+    const r = app.reveal;
+    if (!r || !view || r.path !== shown) return;
+    const line = view.state.doc.line(Math.min(Math.max(1, r.line), view.state.doc.lines));
+    view.dispatch({
+      selection: EditorSelection.cursor(line.from),
+      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+    });
+    view.focus();
   });
 
   $effect(() => {

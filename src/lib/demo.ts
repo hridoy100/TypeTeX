@@ -47,7 +47,7 @@ function buildTree(prefix = ""): Entry[] {
   return out.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
 }
 
-let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "system", editorFontSize: 14, wordWrap: true };
+let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true };
 
 export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promise<T> {
   const r = (v: unknown) => v as T;
@@ -70,6 +70,28 @@ export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promi
       for (const k of [...files.keys()]) if (k === a.path || k.startsWith(a.path + "/")) files.delete(k);
       for (const d of [...dirs]) if (d === a.path || d.startsWith(a.path + "/")) dirs.delete(d);
       return r(undefined);
+    case "compile": {
+      await new Promise((ok) => setTimeout(ok, 600));
+      const broken = (files.get(a.mainFile) ?? "").includes("\\nosuch");
+      return r({
+        ok: !broken,
+        engine: "pdflatex",
+        pdf: ".typetex/build/main.pdf",
+        durationMs: 612,
+        cancelled: false,
+        log: "This is pdfTeX (demo log)",
+        diagnostics: [
+          ...(broken ? [{ severity: "error", file: a.mainFile, line: 12, message: "Undefined control sequence. (near \"\\nosuch\")" }] : []),
+          { severity: "warning", file: "chapters/method.tex", line: 2, message: "Reference `sec:results' on page 1 undefined" },
+          { severity: "info", file: "main.tex", line: 13, message: "Overfull \\hbox (4.2pt too wide)" },
+        ],
+      });
+    }
+    case "cancel_compile": return r(undefined);
+    case "read_binary": {
+      const { default: url } = await import("./demo-assets/sample.pdf?url");
+      return r(await (await fetch(url)).arrayBuffer());
+    }
     case "get_settings": return r(settings);
     case "save_settings": settings = a.settings; return r(undefined);
   }

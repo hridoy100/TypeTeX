@@ -12,6 +12,8 @@ pub enum Error {
     AlreadyExists(String),
     #[error("{0} is not a text file")]
     NotText(String),
+    #[error("{0} was not found. Install a TeX distribution such as TeX Live or MiKTeX.")]
+    NoTex(String),
     #[error("no project is open")]
     NoProject,
     #[error(transparent)]

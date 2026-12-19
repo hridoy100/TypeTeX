@@ -65,6 +65,7 @@
       {/if}
       <Icon name={icon} />
       <span class="name">{entry.name}</span>
+      {#if app.mainFile === entry.path}<span class="main" title="Main document">main</span>{/if}
       {#if app.isDirty(entry.path)}<span class="dot" title="Unsaved changes"></span>{/if}
     </button>
   {/if}
@@ -96,6 +97,7 @@
   .chev { width: 12px; display: inline-flex; transition: transform 0.12s; }
   .chev.open { transform: rotate(90deg); }
   .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .main { font-size: 10px; color: var(--accent); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; line-height: 14px; }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
   .field { height: 22px; padding: 0 6px; }
 </style>

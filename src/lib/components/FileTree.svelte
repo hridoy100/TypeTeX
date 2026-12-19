@@ -94,6 +94,9 @@
     {#if menu.entry}
       {@const entry = menu.entry}
       <hr />
+      {#if !entry.isDir && entry.name.endsWith(".tex") && app.mainFile !== entry.path}
+        <button onclick={() => { app.setMainFile(entry.path); menu = null; }}><Icon name="play" /> Compile this file</button>
+      {/if}
       <button onclick={() => { renaming = entry.path; menu = null; }}><Icon name="edit" /> Rename</button>
       <button class="danger" onclick={() => remove(entry)}><Icon name="trash" /> Delete</button>
     {/if}

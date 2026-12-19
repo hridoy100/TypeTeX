@@ -1,0 +1,226 @@
+<script lang="ts">
+  // PDF preview built on pdf.js. Pages are laid out at once (so scrolling is
+  // stable) but only drawn when they come near the viewport.
+  import { onMount } from "svelte";
+  import * as pdfjs from "pdfjs-dist";
+  import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+  import type { PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from "pdfjs-dist";
+  import Icon from "./Icon.svelte";
+  import { app } from "../store.svelte";
+
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+  type Fit = "width" | "page" | number;
+
+  let scroller: HTMLDivElement;
+  let pagesEl: HTMLDivElement;
+  let loading: PDFDocumentLoadingTask | null = null;
+  let pages: PDFPageProxy[] = [];
+  let pageCount = $state(0);
+  let currentPage = $state(1);
+  let fit = $state<Fit>("width");
+  let scale = $state(1);
+  let loadError = $state<string | null>(null);
+  const tasks = new Map<number, RenderTask>();
+  const drawnAt = new Map<number, number>(); // page index -> scale it was drawn at
+  let observer: IntersectionObserver;
+  const visible = new Set<number>();
+  let loadSeq = 0;
+
+  const dpr = () => window.devicePixelRatio || 1;
+
+  function computeScale(): number {
+    if (typeof fit === "number") return fit;
+    if (!pages[0]) return 1;
+    const base = pages[0].getViewport({ scale: 1 });
+    const width = scroller.clientWidth - 48;
+    const height = scroller.clientHeight - 32;
+    return fit === "width" ? width / base.width : Math.min(width / base.width, height / base.height);
+  }
+
+  async function load(bytes: Uint8Array) {
+    const seq = ++loadSeq;
+    // Keep the reader's place across recompiles, as a fraction of total height.
+    const ratio = scroller.scrollHeight > 0 ? scroller.scrollTop / scroller.scrollHeight : 0;
+    try {
+      // pdf.js takes ownership of the buffer it is given, so pass a copy.
+      const task = pdfjs.getDocument({ data: bytes.slice() });
+      const next = await task.promise;
+      const nextPages = await Promise.all(Array.from({ length: next.numPages }, (_, i) => next.getPage(i + 1)));
+      if (seq !== loadSeq) return void task.destroy();
+      const old = loading;
+      loading = task;
+      pages = nextPages;
+      pageCount = next.numPages;
+      loadError = null;
+      layout();
+      scroller.scrollTop = ratio * scroller.scrollHeight;
+      old?.destroy();
+    } catch (e) {
+      loadError = String(e);
+    }
+  }
+
+  /** Create or resize a placeholder box for every page, then draw the visible ones. */
+  function layout() {
+    scale = computeScale();
+    for (const t of tasks.values()) t.cancel();
+    tasks.clear();
+    drawnAt.clear();
+    visible.clear();
+    observer.disconnect();
+    while (pagesEl.children.length > pages.length) pagesEl.lastElementChild!.remove();
+    pages.forEach((page, i) => {
+      let box = pagesEl.children[i] as HTMLDivElement | undefined;
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "page";
+        box.dataset.index = String(i);
+        box.appendChild(document.createElement("canvas"));
+        pagesEl.appendChild(box);
+      }
+      const vp = page.getViewport({ scale });
+      box.style.width = `${vp.width}px`;
+      box.style.height = `${vp.height}px`;
+      observer.observe(box);
+    });
+  }
+
+  function draw(i: number) {
+    const page = pages[i];
+    const box = pagesEl.children[i] as HTMLDivElement | undefined;
+    if (!page || !box || drawnAt.get(i) === scale) return;
+    tasks.get(i)?.cancel();
+    const vp = page.getViewport({ scale: scale * dpr() });
+    // Draw into a fresh canvas and swap it in, so the old image stays until the new one is ready.
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(vp.width);
+    canvas.height = Math.floor(vp.height);
+    const task = page.render({ canvas, viewport: vp });
+    tasks.set(i, task);
+    task.promise
+      .then(() => {
+        box.replaceChildren(canvas);
+        drawnAt.set(i, scale);
+      })
+      .catch(() => {})
+      .finally(() => tasks.get(i) === task && tasks.delete(i));
+  }
+
+  function onScroll() {
+    const mid = scroller.scrollTop + scroller.clientHeight / 3;
+    let acc = 0;
+    for (let i = 0; i < pagesEl.children.length; i++) {
+      const el = pagesEl.children[i] as HTMLElement;
+      if (el.offsetTop + el.offsetHeight > mid) { currentPage = i + 1; return; }
+      acc = i;
+    }
+    currentPage = acc + 1;
+  }
+
+  function zoom(step: number) {
+    const next = Math.min(4, Math.max(0.25, Math.round((scale + step) * 100) / 100));
+    const ratio = scroller.scrollTop / Math.max(1, scroller.scrollHeight);
+    fit = next;
+    layout();
+    scroller.scrollTop = ratio * scroller.scrollHeight;
+  }
+
+  function setFit(f: Fit) {
+    fit = f;
+    layout();
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    zoom(e.deltaY < 0 ? 0.1 : -0.1);
+  }
+
+  onMount(() => {
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          const i = Number((en.target as HTMLElement).dataset.index);
+          if (en.isIntersecting) { visible.add(i); draw(i); } else visible.delete(i);
+        }
+      },
+      { root: scroller, rootMargin: "600px 0px" },
+    );
+    const resize = new ResizeObserver(() => {
+      if (typeof fit !== "number" && pages.length && Math.abs(computeScale() - scale) > 0.01) layout();
+    });
+    resize.observe(scroller);
+    return () => {
+      resize.disconnect();
+      observer.disconnect();
+      loading?.destroy();
+    };
+  });
+
+  $effect(() => {
+    const bytes = app.pdf;
+    if (bytes) load(bytes);
+  });
+</script>
+
+<div class="viewer">
+  <div class="tools">
+    <span class="pages">{pageCount ? `${currentPage} / ${pageCount}` : ""}</span>
+    <div class="zoom">
+      <button class="btn" title="Zoom out" onclick={() => zoom(-0.1)}>−</button>
+      <span class="pct">{Math.round(scale * 100)}%</span>
+      <button class="btn" title="Zoom in" onclick={() => zoom(0.1)}>+</button>
+      <button class="btn" class:on={fit === "width"} onclick={() => setFit("width")}>Fit width</button>
+      <button class="btn" class:on={fit === "page"} onclick={() => setFit("page")}>Whole page</button>
+    </div>
+  </div>
+  <div class="scroller" bind:this={scroller} onscroll={onScroll} onwheel={onWheel}>
+    <div class="pages-wrap" bind:this={pagesEl}></div>
+    {#if !app.pdf}
+      <div class="empty">
+        <div class="sheet">
+          <Icon name="page" size={28} />
+          {#if app.building}
+            <p>Typesetting…</p>
+          {:else}
+            <p>Your PDF will appear here.</p>
+            <span>Press <kbd>Ctrl ↵</kbd> to compile.</span>
+          {/if}
+        </div>
+      </div>
+    {/if}
+    {#if loadError}<p class="error">Couldn't show this PDF: {loadError}</p>{/if}
+  </div>
+</div>
+
+<style>
+  .viewer { height: 100%; display: flex; flex-direction: column; background: var(--paper-sunk); }
+  .tools {
+    height: 37px; flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; border-bottom: 1px solid var(--rule); background: var(--paper);
+  }
+  .pages { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+  .zoom { display: flex; align-items: center; gap: 2px; }
+  .zoom .btn { height: 24px; padding: 0 8px; }
+  .zoom .btn.on { color: var(--accent); }
+  .pct { width: 44px; text-align: center; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .scroller { flex: 1; overflow: auto; position: relative; }
+  .pages-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 24px 40px; width: max-content; min-width: 100%; }
+  .pages-wrap :global(.page) {
+    background: white; flex: none;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 28px rgb(0 0 0 / 0.08);
+  }
+  .pages-wrap :global(canvas) { width: 100%; height: 100%; display: block; }
+  :global([data-theme="dark"]) .pages-wrap :global(.page) { filter: invert(0.88) hue-rotate(180deg); }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; }
+  .sheet {
+    width: 62%; aspect-ratio: 1 / 1.414;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    background: var(--paper-raised); color: var(--ink-faint);
+    border-radius: 3px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 18px 40px rgb(0 0 0 / 0.08);
+  }
+  .sheet p { font: 16px var(--font-display); color: var(--ink-soft); margin: 6px 0 0; }
+  .sheet span { font-size: 12px; }
+  .error { color: var(--danger); text-align: center; }
+</style>

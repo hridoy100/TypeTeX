@@ -1,5 +1,5 @@
 // App state shared by every component, using Svelte 5 runes.
-import { api, type Entry, type OpenedProject, type Settings } from "./api";
+import { api, type BuildOutcome, type Entry, type OpenedProject, type Settings } from "./api";
 import { isEditable, isWithin, movedPath } from "./paths";
 
 interface Buffer {
@@ -15,7 +15,17 @@ class AppStore {
   active = $state<string | null>(null);
   openPaths = $state<string[]>([]);
   buffers = $state<Record<string, Buffer>>({});
-  settings = $state<Settings>({ recentProjects: [], theme: "system", editorFontSize: 14, wordWrap: true });
+  settings = $state<Settings>({ recentProjects: [], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true });
+  /** The document that gets compiled (the one with \documentclass). */
+  mainFile = $state<string | null>(null);
+  building = $state(false);
+  outcome = $state<BuildOutcome | null>(null);
+  /** Latest PDF bytes; replaced (not mutated) on every successful build. */
+  pdf = $state.raw<Uint8Array | null>(null);
+  /** Ask the editor to show a line; `seq` makes repeated requests for the same line fire. */
+  reveal = $state<{ path: string; line: number; seq: number } | null>(null);
+  private revealSeq = 0;
+  private rebuildQueued = false;
   notices = $state<Notice[]>([]);
   private noticeId = 0;
 
@@ -61,13 +71,21 @@ class AppStore {
     this.buffers = {};
     this.openPaths = [];
     this.active = null;
+    this.outcome = null;
+    this.pdf = null;
+    this.mainFile = findMainFile(opened.tree);
     this.settings.recentProjects = [opened.root, ...this.settings.recentProjects.filter((p) => p !== opened.root)].slice(0, 12);
-    const main = findMainFile(opened.tree);
-    if (main) await this.openFile(main);
+    if (this.mainFile) {
+      await this.openFile(this.mainFile);
+      this.compile();
+    }
   }
 
   closeProject() {
     this.project = null;
+    this.mainFile = null;
+    this.outcome = null;
+    this.pdf = null;
     this.tree = [];
     this.buffers = {};
     this.openPaths = [];
@@ -115,6 +133,55 @@ class AppStore {
     if (ok) b.saved = text;
   }
 
+  /** Save from a user action; also compiles when that setting is on. */
+  async saveAndMaybeCompile(path = this.active) {
+    await this.save(path);
+    if (this.settings.compileOnSave) this.compile();
+  }
+
+  async compile() {
+    if (!this.project) return;
+    if (this.building) {
+      // A compile is running; run once more when it finishes so the newest text is used.
+      this.rebuildQueued = true;
+      return;
+    }
+    const main = this.mainFile ?? (this.active?.endsWith(".tex") ? this.active : null);
+    if (!main) return this.notify("Open a .tex file to compile", "error");
+    await this.saveAll();
+    this.building = true;
+    try {
+      const outcome = await this.attempt(() => api.compile(main));
+      if (!outcome) return;
+      this.outcome = outcome;
+      if (outcome.pdf && !outcome.cancelled) {
+        const bytes = await this.attempt(() => api.readBinary(outcome.pdf!));
+        if (bytes) this.pdf = bytes;
+      }
+    } finally {
+      this.building = false;
+    }
+    if (this.rebuildQueued) {
+      this.rebuildQueued = false;
+      this.compile();
+    }
+  }
+
+  cancelCompile() {
+    this.rebuildQueued = false;
+    api.cancelCompile();
+  }
+
+  setMainFile(path: string) {
+    this.mainFile = path;
+    this.notify(`${path} is now the main document`);
+  }
+
+  async revealLine(path: string, line: number) {
+    await this.openFile(path);
+    if (this.active === path) this.reveal = { path, line, seq: ++this.revealSeq };
+  }
+
   async saveAll() {
     for (const p of this.openPaths) await this.save(p);
   }
@@ -134,6 +201,7 @@ class AppStore {
     this.buffers = buffers;
     this.openPaths = this.openPaths.map((p) => movedPath(p, from, to));
     if (this.active) this.active = movedPath(this.active, from, to);
+    if (this.mainFile) this.mainFile = movedPath(this.mainFile, from, to);
     await this.refreshTree();
   }
 

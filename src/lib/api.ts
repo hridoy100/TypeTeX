@@ -22,6 +22,26 @@ export interface Settings {
   theme: "system" | "light" | "dark";
   editorFontSize: number;
   wordWrap: boolean;
+  compileOnSave: boolean;
+}
+
+export type Engine = "pdflatex" | "xelatex" | "lualatex";
+
+export interface Diagnostic {
+  severity: "error" | "warning" | "info";
+  file: string | null;
+  line: number | null;
+  message: string;
+}
+
+export interface BuildOutcome {
+  ok: boolean;
+  engine: Engine;
+  pdf: string | null;
+  diagnostics: Diagnostic[];
+  log: string;
+  durationMs: number;
+  cancelled: boolean;
 }
 
 export const inDesktopApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -38,6 +58,9 @@ export const api = {
   createEntry: (path: string, isDir: boolean) => call<void>("create_entry", { path, isDir }),
   renameEntry: (from: string, to: string) => call<void>("rename_entry", { from, to }),
   deleteEntry: (path: string) => call<void>("delete_entry", { path }),
+  readBinary: async (path: string) => new Uint8Array(await call<ArrayBuffer>("read_binary", { path })),
+  compile: (mainFile: string, engine: Engine | null = null) => call<BuildOutcome>("compile", { mainFile, engine }),
+  cancelCompile: () => call<void>("cancel_compile"),
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
 };
